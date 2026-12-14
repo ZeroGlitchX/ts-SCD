@@ -1,8 +1,11 @@
+/** Persists cartridge states in IndexedDB and battery data in local storage. */
+import type { Genesis } from "./genesis.js";
+
 // Numbered slots are stored per cartridge. Keep a recoverable copy until the transaction commits.
-let database;
+let database: Promise<IDBDatabase> | undefined;
 function open() {
     if (!database) {
-        database = new Promise((resolve, reject) => {
+        database = new Promise<IDBDatabase>((resolve, reject) => {
             const request = indexedDB.open("ts-SCD", 1);
             request.onupgradeneeded = () => request.result.createObjectStore("states");
             request.onerror = request.onblocked = () => reject(new Error("Save storage unavailable"));
@@ -22,9 +25,9 @@ function open() {
     return database;
 }
 
-async function transaction(write, operation) {
+async function transaction<T>(write: boolean, operation: (store: IDBObjectStore) => IDBRequest<T>) {
     const db = await open();
-    return new Promise((resolve, reject) => {
+    return new Promise<T>((resolve, reject) => {
         const tx = db.transaction("states", write ? "readwrite" : "readonly");
         tx.onabort = () => reject(tx.error);
         const request = operation(tx.objectStore("states"));
@@ -33,9 +36,9 @@ async function transaction(write, operation) {
 }
 
 export class Slots {
-    pending = new Map();
+    private readonly pending = new Map<string, Uint8Array>();
 
-    async save(game, slot, data) {
+    async save(game: string, slot: string, data: Uint8Array) {
         const key = game + "/" + slot;
         this.pending.set(key, data);
         try {
@@ -47,34 +50,40 @@ export class Slots {
         }
     }
 
-    async load(game, slot) {
+    async load(game: string, slot: string) {
         const key = game + "/" + slot;
-        return this.pending.get(key) ?? transaction(false, store => store.get(key));
+        const data: unknown = this.pending.get(key) ?? await transaction(false, store => store.get(key));
+        if (data !== undefined && !(data instanceof Uint8Array)) throw new Error("Invalid save state");
+        return data;
     }
 
-    async occupied(game) {
+    async occupied(game: string) {
         const prefix = game + "/";
-        let keys = [];
+        let keys: IDBValidKey[] = [];
         try {
             keys = await transaction(false, store => store.getAllKeys(IDBKeyRange.bound(prefix + "1", prefix + "9")));
         } catch { /* Session saves can still be loaded. */ }
         for (const key of this.pending.keys()) if (key.startsWith(prefix)) keys.push(key);
-        return keys.map(key => key.slice(prefix.length));
+        return keys.filter(key => typeof key === "string").map(key => key.slice(prefix.length));
     }
 }
 
 // Battery images are small. Synchronous writes also work during pagehide and cartridge changes.
-const unsaved = new Map();
+const unsaved = new Map<string, { bytes: Uint8Array; locked: boolean; warning: string }>();
 export class Battery {
-    constructor(machine) {
-        this.machine = machine;
+    private readonly key: string;
+    private last?: Uint8Array;
+    private locked = false;
+    warning?: string;
+
+    constructor(readonly machine: Genesis) {
         this.key = "scd_battery/" + machine.saveKey;
         this.last = machine.saveBattery();
         if (!this.last) return;
         const pending = unsaved.get(this.key);
         if (pending) {
             machine.loadBattery(pending.bytes);
-            this.protected = pending.protected;
+            this.locked = pending.locked;
             this.warning = pending.warning;
             return;
         }
@@ -88,17 +97,18 @@ export class Battery {
                 this.last = bytes;
             } catch {
                 this.warning = "Invalid cartridge save. Keeping the stored copy unchanged.";
-                this.protected = true;
+                this.locked = true;
             }
         }
     }
 
     flush() {
-        if (!this.last) return;
+        const last = this.last;
+        if (!last) return;
         const bytes = this.machine.saveBattery();
-        if (!unsaved.has(this.key) && bytes.every((v, i) => v === this.last[i])) return;
+        if (!bytes || (!unsaved.has(this.key) && bytes.every((v, i) => v === last[i]))) return;
         try {
-            if (this.protected) throw new Error("Damaged save");
+            if (this.locked) throw new Error("Damaged save");
             let binary = "";
             for (let i = 0; i < bytes.length; i += 8192) {
                 binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
@@ -109,7 +119,7 @@ export class Battery {
             this.warning = undefined;
         } catch {
             this.warning = "Cartridge save failed. Progress is in this tab only.";
-            unsaved.set(this.key, { bytes, protected: this.protected, warning: this.warning });
+            unsaved.set(this.key, { bytes, locked: this.locked, warning: this.warning });
         }
         return this.warning;
     }

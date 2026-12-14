@@ -1,38 +1,57 @@
-import { ButtonTest, testOrder, bind, bindings, controls, mappedInputs, padLayout, padName, profileId, readInputs } from "./src/gamepads.ts";
+/** Connects browser gamepads to the controller setup dialog and the emulated pad. */
+import { ButtonTest, testOrder, bind, bindings, controls, mappedInputs, padLayout, padName, profileId, readInputs,
+    type Bindings } from "./gamepads.js";
+import type { Button } from "./io.js";
+import { find } from "./dom.js";
 
-const find = selector => document.querySelector(selector);
-const dialog = find("#pad-dialog");
-const type = find("#pad-type");
-const select = find("#pad-select");
-const defaults = find("#pad-defaults");
+const dialog = find<HTMLDialogElement>("#pad-dialog");
+const type = find<HTMLSelectElement>("#pad-type");
+const select = find<HTMLSelectElement>("#pad-select");
+const defaults = find<HTMLButtonElement>("#pad-defaults");
 const grid = find("#bindings");
 const labels = {
     up: "Up", down: "Down", left: "Left", right: "Right",
     a: "A", b: "B", c: "C", start: "Start", x: "X", y: "Y", z: "Z", mode: "Mode",
     l: "L shoulder", r: "R shoulder"
 };
-const label = code => code[0] === "B" ? "Button " + code.slice(1) : "Axis " + code.slice(1);
-const setText = (el, value) => { if (el.textContent !== value) el.textContent = value; };
+const label = (code: string) => code[0] === "B" ? "Button " + code.slice(1) : "Axis " + code.slice(1);
+const setText = (el: Node, value: string) => { if (el.textContent !== value) el.textContent = value; };
 export const sixButtons = () => type.value === "6";
 export const configuring = () => dialog.open;
 
-export function setupControllers({ preference, remember, setHeld, suspend, resume, changeType }) {
-    const profiles = new Map();
-    const buttons = new Map();
-    let desired = preference("pad", "");
-    let devices = "", active, capture, polling, resumeAfter, blocked = false;
-    let previous = new Map();
-    let test, lastStep, testNotice;
-    const testButton = find("#pad-test");
-    const results = find("#test-results");
-    const apply = find("#test-apply");
-    const profile = pad => {
-        const id = profileId(pad);
-        if (!profiles.has(id)) profiles.set(id, bindings(pad, preference("bindings_" + id, "")));
-        return profiles.get(id);
-    };
+interface ControllerHost {
+    preference(name: string, fallback: string): string;
+    remember(name: string, value: string): void;
+    setHeld(buttons: Button[]): void;
+    suspend(): void;
+    resume(): void;
+    changeType(): void;
+}
 
-    function layout(value) {
+export function setupControllers({ preference, remember, setHeld, suspend, resume, changeType }: ControllerHost) {
+    const profiles = new Map<string, Bindings>();
+    const buttons = new Map<Button, HTMLButtonElement>();
+    let desired = preference("pad", "");
+    let devices = "", polling = 0, resumeAfter = false, blocked = false;
+    let active: Gamepad | undefined;
+    let capture: Button | undefined;
+    let previous = new Map<number, string[]>();
+    let test: ButtonTest | undefined;
+    let lastStep: string | undefined, testNotice: string | undefined;
+    const testButton = find<HTMLButtonElement>("#pad-test");
+    const results = find("#test-results");
+    const apply = find<HTMLButtonElement>("#test-apply");
+    function profile(pad: Gamepad) {
+        const id = profileId(pad);
+        let map = profiles.get(id);
+        if (!map) {
+            map = bindings(pad, preference("bindings_" + id, ""));
+            profiles.set(id, map);
+        }
+        return map;
+    }
+
+    function layout(value: string) {
         type.value = value === "6" ? "6" : "3";
         document.body.dataset.buttons = type.value;
         capture = undefined;
@@ -40,14 +59,14 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
     }
     let preferred = preference("buttons", "6");
     let temporary = false;
-    function chooseLayout(value) {
+    function chooseLayout(value: string) {
         layout(value);
         if (!temporary) {
             preferred = type.value;
             remember("buttons", preferred);
         }
     }
-    function forCartridge(product) {
+    function forCartridge(product?: string) {
         return padLayout(product, preferred);
     }
     function applyLayout(pad = forCartridge()) {
@@ -75,7 +94,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         grid.append(button);
     }
 
-    function options(pads) {
+    function options(pads: Gamepad[]) {
         const list = JSON.stringify(pads.map(p => [p.index, profileId(p)]));
         if (list === devices) return;
         devices = list;
@@ -91,7 +110,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         select.value = desired;
     }
 
-    function showTest(draft) {
+    function showTest(draft?: ButtonTest) {
         test = draft;
         testNotice = lastStep = undefined;
         capture = undefined;
@@ -109,7 +128,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         } else if (dialog.open) testButton.focus();
     }
 
-    function runTest(pad, inputs) {
+    function runTest(test: ButtonTest, pad: Gamepad, inputs: string[]) {
         test.sample(inputs);
         const { results: codes, current, conflict } = test;
         const step = codes.length;
@@ -120,9 +139,9 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
             const cell = results.children[i];
             if (i === step) cell.setAttribute("aria-current", "step");
             else cell.removeAttribute("aria-current");
-            setText(cell.lastChild, i < step ? codes[i] || "Skip" : i === step ? "Press" : "—");
+            setText(cell.lastChild!, i < step ? codes[i] || "Skip" : i === step ? "Press" : "—");
         }
-        find("#test-back").disabled = !step;
+        find<HTMLButtonElement>("#test-back").disabled = !step;
         find("#test-skip").hidden = !current;
         apply.hidden = !!current || test.needsRelease;
         let hint;
@@ -149,8 +168,8 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         showTest(new ButtonTest(readInputs(active)));
         update();
     };
-    find("#test-back").onclick = () => { test.back(); update(); };
-    find("#test-skip").onclick = () => { test.skip(); update(); };
+    find("#test-back").onclick = () => { test?.back(); update(); };
+    find("#test-skip").onclick = () => { test?.skip(); update(); };
     find("#test-cancel").onclick = () => { showTest(); update(); };
     apply.onclick = () => {
         if (!active || !test) return;
@@ -164,7 +183,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         update();
     };
 
-    function monitor(pad, inputs, newlyPressed, message) {
+    function monitor(pad: Gamepad | undefined, inputs: string[], newlyPressed: string[], message: string) {
         testButton.disabled = defaults.disabled = !pad;
         grid.hidden = !!test || !pad;
         const name = find("#pad-name");
@@ -176,7 +195,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
             setText(find("#pad-help"), message || testNotice || "Press a button on each controller to make it available here.");
             return;
         }
-        if (test) return runTest(pad, inputs);
+        if (test) return runTest(test, pad, inputs);
         if (capture || newlyPressed.length) testNotice = undefined;
         const map = profile(pad);
         if (capture && newlyPressed.length === 1) {
@@ -193,18 +212,18 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
             button.classList.toggle("held", held.includes(key));
             const pressed = String(capture === key);
             if (button.getAttribute("aria-pressed") !== pressed) button.setAttribute("aria-pressed", pressed);
-            setText(button.lastChild, capture === key ? "Press…" : map[key].join(" / ") || "Assign");
+            setText(button.lastChild!, capture === key ? "Press…" : map[key].join(" / ") || "Assign");
         }
     }
 
     function update() {
         cancelAnimationFrame(polling);
-        let pads = [], message = "";
+        let pads: Gamepad[] = [], message = "";
         try {
             if (!navigator.getGamepads) {
                 message = window.isSecureContext ? "This browser has no gamepad support." :
                     "Use HTTPS, localhost or the offline build to access gamepads.";
-            } else pads = Array.from(navigator.getGamepads()).filter(p => p?.connected);
+            } else pads = Array.from(navigator.getGamepads()).filter((p): p is Gamepad => !!p?.connected);
         } catch { message = "Gamepad access is blocked by the browser."; }
         options(pads);
         const states = pads.map(pad => {
@@ -216,7 +235,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         // A new press claims automatic mode. Ignore movement on another pad during assignment.
         const current = states.find(s => active && s.pad.index === active.index && s.pad.id === active.id);
         // A guided test belongs to a single connected device, even in automatic mode.
-        if (test && (!current || profileId(current.pad) !== profileId(active))) {
+        if (test && (!active || !current || profileId(current.pad) !== profileId(active))) {
             showTest();
             testNotice = "Controller disconnected. The test ended without saving.";
         }
@@ -233,7 +252,7 @@ export function setupControllers({ preference, remember, setHeld, suspend, resum
         if (!held.length) blocked = false;
         const focused = document.hasFocus();
         const playable = pad && focused && !blocked && !dialog.open &&
-            !["paused", "fault"].includes(document.body.dataset.state);
+            !["paused", "fault"].includes(document.body.dataset.state ?? "");
         setHeld(playable ? held : []);
         if (focused && (pads.length || dialog.open)) polling = requestAnimationFrame(update);
     }
