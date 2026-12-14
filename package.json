@@ -1,0 +1,30 @@
+{
+  "name": "ts-scd",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "tsc -p tsconfig.json && node scripts/build-app.mjs",
+    "sub": "npm run build && node scripts/sub.mjs",
+    "bios": "npm run build && node scripts/bios.mjs",
+    "expansion": "npm run build && node scripts/build-app.mjs --expansion",
+    "compare-state": "npm run build && node scripts/compare-state.mjs",
+    "replay": "npm run build && node scripts/replay.mjs",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "npm run build && node --test tests/*.test.mjs",
+    "video": "npm run build && node scripts/video.mjs",
+    "timing": "npm run build && node scripts/timing.mjs",
+    "handoff": "npm run build && node scripts/handoff.mjs",
+    "test:m68k": "npm run build && node tests/m68k-vectors.mjs",
+    "test:z80": "npm run build && node tests/z80-vectors.mjs",
+    "trace": "npm run build && node scripts/trace.mjs",
+    "smoke": "npm run build && node scripts/smoke.mjs",
+    "inspect": "npm run build && node scripts/inspect.mjs"
+  },
+  "dependencies": {
+    "fast-sha256": "1.3.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "typescript": "5.9.3"
+  }
+}
