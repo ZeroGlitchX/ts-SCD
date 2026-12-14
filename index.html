@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#e7e8eb">
+    <title>ts-SCD · Sega CD / Mega-CD</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='%23212328'/%3E%3Cpath fill='%231963ce' d='M5 5h22v14H5z'/%3E%3Cpath fill='%23ff3845' d='M7 15L25 7l-7 10-4-4z'/%3E%3Cpath stroke='white' stroke-width='2' d='M5 25h8m-4-4v8m10-3h2m1-1h2m1-1h2'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="dist/app.js"></script>
+</head>
+<body>
+    <main class="station">
+        <section class="hardware" aria-label="Genesis with Sega CD">
+          <div class="handheld">
+            <div class="housing" aria-hidden="true">
+                <span class="power">Power</span>
+                <div class="vents"></div>
+                <span class="bits">16-BIT</span>
+            </div>
+
+            <div class="bezel">
+                <div class="screen" data-display="pixel" tabindex="-1" role="group" aria-label="Console display">
+                    <img src="assets/standby.png" width="320" height="224" alt="Pixel art of a red starfighter climbing above the blue curve of a planet at sunrise" draggable="false">
+                    <span id="state-status" role="status"></span>
+                    <canvas width="320" height="224" aria-label="Genesis video output" hidden></canvas>
+                    <button id="open-screen" aria-label="Choose disc files">
+                        <span id="prompt">Insert disc</span>
+                        <span id="hint">Click or drop a CUE, ISO or CHD</span>
+                    </button>
+                </div>
+                <div class="nameplate" aria-hidden="true">
+                    <svg class="sega" viewBox="0 0 116 36">
+                        <path id="letters" d="M27 5H12a6.5 6.5 0 0 0 0 13H19a6.5 6.5 0 0 1 0 13H1
+                            M55 5H39q-5 0-5 5v16q0 5 5 5H55M34 18h20
+                            M84 5H74a13 13 0 1 0 0 26h5V18h-7
+                            M88 35l9-28q2-5 4 0l8 24H97"/>
+                        <use href="#letters"/>
+                    </svg>
+                    <div class="stripes"></div>
+                    <svg class="wordmark" viewBox="0 0 230 29" fill="none">
+                        <defs>
+                            <linearGradient id="chrome" x1="0" y1="0" x2="0" y2="1">
+                                <stop stop-color="#fff"/><stop offset=".48" stop-color="#dfe1e6"/>
+                                <stop offset=".49" stop-color="#abadb5"/><stop offset="1" stop-color="#f6f6f8"/>
+                            </linearGradient>
+                        </defs>
+                        <g transform="translate(5 0) skewX(-9)" fill="url(#chrome)">
+                            <path d="M32 1H12A12 12 0 0 0 0 13v3a12 12 0 0 0 12 12h20V12H15v5h10v5H13a7.5 7.5 0 1 1 0-15h19Z"/>
+                            <path id="E" d="M66 1H37v27h29v-6H44v-5h20v-5H44V7h22Z"/>
+                            <path d="M71 28V1h8l18 18V1h7v27h-8L78 10v18Z"/>
+                            <use href="#E" x="72"/>
+                            <path id="S" d="M174 1h-23a8 8 0 0 0 0 16h15a2.5 2.5 0 0 1 0 5h-22v6h23a8 8 0 0 0 0-16h-15a2.5 2.5 0 0 1 0-5h22Z"/>
+                            <path d="M180 1h7v27h-7Z"/>
+                            <use href="#S" x="49"/>
+                        </g>
+                    </svg>
+                </div>
+            </div>
+
+            <div class="deck">
+                <span class="case-brand" aria-hidden="true">ts-SCD</span>
+                <div class="dpad" role="group" aria-label="Directional pad">
+                    <div class="rocker">
+                        <button data-pad="up" aria-label="Up"></button>
+                        <button data-pad="right" aria-label="Right"></button>
+                        <button data-pad="down" aria-label="Down"></button>
+                        <button data-pad="left" aria-label="Left"></button>
+                    </div>
+                </div>
+                <div class="switches">
+                    <button data-pad="mode" class="extended" aria-label="Mode">Mode</button>
+                    <button data-pad="start" aria-label="Start">Start</button>
+                </div>
+                <div class="actions upper extended" role="group" aria-label="Extra buttons">
+                    <button data-pad="x" aria-label="Button X"><span>X</span></button>
+                    <button data-pad="y" aria-label="Button Y"><span>Y</span></button>
+                    <button data-pad="z" aria-label="Button Z"><span>Z</span></button>
+                </div>
+                <div class="actions lower" role="group" aria-label="Action buttons">
+                    <button data-pad="a" aria-label="Button A"><span>A</span></button>
+                    <button data-pad="b" aria-label="Button B"><span>B</span></button>
+                    <button data-pad="c" aria-label="Button C"><span>C</span></button>
+                </div>
+            </div>
+          </div>
+          <section class="drive" aria-label="Sega CD drive">
+            <div class="faceplate">
+                <div class="lamps" aria-hidden="true">
+                    <span>Ready</span><span>Access</span>
+                </div>
+                <button id="tray" aria-label="Choose disc files" title="Choose disc files">
+                    <span class="drawer" aria-hidden="true">
+                        <svg viewBox="0 0 224 50" fill="none">
+                            <g transform="translate(2 7)" stroke="#e4e6eb" stroke-width="10">
+                                <use href="#letters"/><use href="#letters" stroke="#222329" stroke-width="1.68"/>
+                            </g>
+                            <g transform="translate(131 4) skewX(-16)">
+                                <path fill="url(#chrome)" fill-rule="evenodd" d="M41 0H21a21 21 0 0 0 0 42h20V31H21a10 10 0 0 1 0-20h20Z M45 0h24a21 21 0 0 1 0 42H45ZM57 11v20h12a10 10 0 0 0 0-20Z"/>
+                                <path stroke="#ee233c" stroke-width="4" d="M-1 21h92"/>
+                            </g>
+                        </svg>
+                    </span>
+                </button>
+                <button id="tray-toggle" aria-label="Open tray" title="Open tray">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 14 12 4l9 10zM3 17h18v3H3z"/></svg>
+                    <span>Open/Close</span>
+                </button>
+            </div>
+          </section>
+        </section>
+
+        <section class="panel" aria-label="Emulator controls">
+            <header>
+                <div class="eyebrow"><i aria-hidden="true"></i>Sega CD / Mega-CD</div>
+                <h1>ts-<em>SCD</em></h1>
+            </header>
+            <button id="theme-toggle" aria-label="Dark mode" aria-pressed="false" title="Switch to dark mode">
+                <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 13A9 9 0 0 1 11 3a9 9 0 1 0 10 10Z"/></svg>
+                <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>
+            </button>
+            <div id="disc-info" class="media-info" aria-live="polite">
+                <i class="disc" aria-hidden="true"></i>
+                <div class="media-text">
+                    <strong id="disc-title">No disc inserted</strong>
+                    <span id="disc-detail">Drop a disc set here</span>
+                </div>
+                <span class="indicator">Preview</span>
+            </div>
+            <div id="rom-info" class="media-info" aria-live="polite" hidden>
+                <i class="disc" aria-hidden="true" hidden></i>
+                <svg class="cart" viewBox="0 0 42 42" aria-hidden="true">
+                    <path d="M4 4h34l3 3v22l-3 3v6H4v-6l-3-3V7Z" fill="#292b33" stroke="#14161c"/>
+                    <path d="M5 6h32v22H5z" fill="#42444d"/>
+                    <path d="M8 6h26v20H8z" fill="#111323"/>
+                    <path d="M8 6h26v5H8z" fill="#e32435"/>
+                    <path d="M11 8h13m1 0h2" stroke="white"/>
+                    <path d="M8 23l9-6 9 5 8-6v10H8z" fill="#3275c8"/>
+                    <path d="M12 22l19-9-6 8-5-2z" fill="#ff5340"/>
+                    <path d="M2 12h3m-3 3h3m-3 3h3m32-6h3m-3 3h3m-3 3h3M5 31h32" stroke="#636570"/>
+                    <path d="M10 38v-3h22v3" fill="#c29e62"/>
+                </svg>
+                <div class="media-text">
+                    <strong id="info-title">No ROM loaded</strong>
+                    <span id="metadata" role="status">Drop a ROM here</span>
+                </div>
+                <span id="info-status" class="indicator">Idle</span>
+                <button id="eject" title="Eject cartridge" aria-label="Eject cartridge" hidden>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 14l8-10 8 10zM4 19h16"/></svg>
+                </button>
+            </div>
+            <div class="transport">
+                <input type="file" id="disc-file" accept=".cue,.iso,.chd,.bin,.mp3,.ogg,.wav,.flac" multiple hidden>
+                <input type="file" id="bios-file" accept=".bin,.rom" hidden>
+                <button id="load-disc" class="primary">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12A5.5 5.5 0 0 1 12 6.5M17.5 12a5.5 5.5 0 0 1-5.5 5.5"/></svg>
+                    Load disc
+                </button>
+                <button id="load-bios" title="Boot a US Model 1 BIOS (128 KiB)">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/><path class="check" d="m8 12 3 3 5-6"/></svg>
+                    BIOS
+                </button>
+                <input type="file" id="rom-file" accept=".md,.bin,.smd" hidden>
+                <button id="load-rom">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 19V5a1 1 0 0 1 1-1h5l2.5 3H19a1 1 0 0 1 1 1v2M3 19l3-9h16l-3 9z"/></svg>
+                    Load ROM
+                </button>
+                <button id="pause-btn" hidden disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="pause" d="M8 5v14M16 5v14" stroke-width="4"/><path class="play" d="M6 4l13 8-13 8z" fill="currentColor"/></svg>
+                    <span>Pause</span>
+                </button>
+                <button id="reset-btn" title="Restart cartridge" hidden disabled>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10a8 8 0 1 1 1 7M4 4v6h6"/></svg>
+                    Reset
+                </button>
+            </div>
+            <div class="audition" role="group" aria-label="Local audio preview" hidden>
+                <span id="track" role="status"></span>
+                <button id="previous-track" aria-label="Previous audio file">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5v14M19 5 8 12l11 7z"/></svg>
+                </button>
+                <button id="play-track" aria-label="Play audio file">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path class="play" d="M6 4l13 8-13 8z"/><path class="pause" d="M8 5v14M16 5v14" stroke-width="4"/></svg>
+                </button>
+                <button id="next-track" aria-label="Next audio file">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5v14M5 5l11 7-11 7z"/></svg>
+                </button>
+            </div>
+            <p id="error" role="alert" hidden></p>
+
+            <div class="settings">
+                <div class="row volume">
+                    <button id="mute" aria-label="Mute audio" aria-pressed="false">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h4l5-5v16l-5-5H3z"/><path class="sound" d="M16 8a6 6 0 0 1 0 8M19 5a10 10 0 0 1 0 14"/><path class="silent" d="M16 9l6 6m0-6-6 6"/></svg>
+                    </button>
+                    <label for="volume">Volume</label>
+                    <input type="range" id="volume" min="0" max="100" value="50">
+                    <output id="volume-level" for="volume">50%</output>
+                </div>
+                <div class="row">
+                    <h2 id="display-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="14" rx="2"/><path d="M8 22h8M12 18v4"/></svg>
+                        Display
+                    </h2>
+                    <div class="display" role="group" aria-labelledby="display-label">
+                        <button data-mode="pixel" aria-pressed="true"><i></i>Pixel</button>
+                        <button data-mode="smooth" aria-pressed="false"><i></i>Smooth</button>
+                        <button data-mode="crt" aria-pressed="false"><i></i>CRT</button>
+                    </div>
+                </div>
+                <div class="row state">
+                    <label for="save-slot">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 3h12l5 5v13H3V3zM8 3v6h8V3M7 21v-8h10v8"/></svg>
+                        State
+                    </label>
+                    <select id="save-slot" aria-label="Save slot" disabled></select>
+                    <button id="save-state" title="Save to this slot (Shift + 1–9) · Quick save (F5)" disabled>Save</button>
+                    <button id="load-state" title="Load this slot (1–9) · Quick load (F8)" disabled>Load</button>
+                </div>
+                <div class="row">
+                    <h2>
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h8q4 0 5 5l1 6q-1 5-6-1H8q-5 6-6 1l1-6q1-5 5-5zM6 11h4M8 9v4M15 12h.3M18 10h.3"/></svg>
+                        Gamepad
+                    </h2>
+                    <span id="gamepad" role="status">Not connected</span>
+                    <button id="pad-setup" aria-haspopup="dialog" aria-controls="pad-dialog">Set up</button>
+                </div>
+            </div>
+
+            <div class="keyboard">
+                <div class="row">
+                    <h2><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1.5" y="5" width="21" height="14" rx="2"/><path d="M5 9h.2M8.4 9h.2M12 9h.2M15.5 9h.2M19 9h.2M5 12h.2M8.4 12h.2M12 12h.2M15.5 12h.2M19 12h.2M8 15h8"/></svg>Keyboard</h2>
+                    <span>Player 1</span>
+                </div>
+                <dl>
+                    <div><dt>D-pad</dt><dd><kbd data-key="ArrowLeft">←</kbd><kbd data-key="ArrowUp">↑</kbd><kbd data-key="ArrowDown">↓</kbd><kbd data-key="ArrowRight">→</kbd></dd></div>
+                    <div><dt>Start</dt><dd><kbd data-key="Enter">Enter</kbd></dd></div>
+                    <div class="extended"><dt>X / Y / Z</dt><dd><kbd data-key="KeyA">A</kbd><kbd data-key="KeyS">S</kbd><kbd data-key="KeyD">D</kbd></dd></div>
+                    <div class="extended"><dt>Mode</dt><dd><kbd data-key="KeyM">M</kbd></dd></div>
+                    <div><dt>A / B / C</dt><dd><kbd data-key="KeyZ">Z</kbd><kbd data-key="KeyX">X</kbd><kbd data-key="KeyC">C</kbd></dd></div>
+                    <div><dt>Pause</dt><dd><kbd data-key="Space">Space</kbd></dd></div>
+                    <div><dt>Quick save</dt><dd><kbd data-key="F5">F5</kbd></dd></div>
+                    <div><dt>Quick load</dt><dd><kbd data-key="F8">F8</kbd></dd></div>
+                </dl>
+            </div>
+        </section>
+    </main>
+    <dialog id="pad-dialog" aria-labelledby="pad-heading">
+        <div class="eyebrow"><i aria-hidden="true"></i>Player 1</div>
+        <h2 id="pad-heading">Gamepad setup</h2>
+        <div id="pad-options">
+            <div class="row">
+                <label for="pad-type">Genesis pad</label>
+                <select id="pad-type">
+                    <option value="3">3 buttons</option>
+                    <option value="6" selected>6 buttons</option>
+                </select>
+            </div>
+            <p id="pad-compat" hidden>Forgotten Worlds needs 3 buttons. Changing the pad type here won’t affect other games.</p>
+            <label for="pad-select">Controller</label>
+            <select id="pad-select"></select>
+        </div>
+        <div class="pad-monitor">
+            <strong id="pad-name">No controller detected</strong>
+            <span id="pad-signal"></span>
+        </div>
+        <p id="pad-help" role="status"></p>
+        <div id="bindings" aria-label="Button assignments"></div>
+        <div class="pad-footer" id="pad-actions">
+            <button id="pad-test">Test buttons</button>
+            <button id="pad-defaults">Restore defaults</button>
+            <button id="pad-done">Done</button>
+        </div>
+        <div id="button-test" hidden>
+            <div id="test-results" aria-label="Button test results"></div>
+            <div class="pad-footer">
+                <button id="test-cancel">Cancel</button>
+                <button id="test-back">Back</button>
+                <button id="test-skip">Skip</button>
+                <button id="test-apply" hidden>Apply</button>
+            </div>
+        </div>
+    </dialog>
+</body>
+</html>
