@@ -1,46 +1,63 @@
+/** Manages the active cartridge or CD session, screen controls and input sources. */
 import { setupControllers, configuring, sixButtons } from "./controllers.js";
-import { checkCartridgeSize } from "./src/cartridge.ts";
+import { checkCartridgeSize } from "./cartridge.js";
 import { setupProgress } from "./progress.js";
 import { setupDrive } from "./drive.js";
-import { isDiscDrop } from "./src/cd/preview.ts";
-import { bootBios } from "./src/cd/boot.ts";
-import { checkBiosSize } from "./src/cd/bios.ts";
-import { Genesis } from "./src/genesis.ts";
+import { createBrowserHost } from "./browser.js";
+import { editing, errorMessage, find } from "./dom.js";
+import { controls, type padLayout } from "./gamepads.js";
+import type { Button, Pad } from "./io.js";
+import type { Disc } from "./cd/disc.js";
+import { bootBios } from "./cd/boot.js";
+import { checkBiosSize } from "./cd/bios.js";
+import { Genesis } from "./genesis.js";
 
-const find = selector => document.querySelector(selector);
+type CdSession = ReturnType<typeof bootBios> & {
+    kind: "cd";
+    bytes: ArrayBuffer;
+    pad: ReturnType<typeof padLayout>;
+    bootedWithDisc: boolean;
+};
+type CartridgeSession = { kind: "cartridge"; machine: Genesis; bytes: ArrayBuffer };
+let session: CdSession | CartridgeSession | undefined;
+function currentCD() {
+    return session?.kind === "cd" ? session : undefined;
+}
+
 const theme = find("#theme-toggle");
-const volume = find("#volume");
+const volume = find<HTMLInputElement>("#volume");
 const mute = find("#mute");
 const screen = find(".screen");
-const picker = find("#rom-file");
-const pause = find("#pause-btn");
-const reset = find("#reset-btn");
+const picker = find<HTMLInputElement>("#rom-file");
+const pause = find<HTMLButtonElement>("#pause-btn");
+const reset = find<HTMLButtonElement>("#reset-btn");
 const eject = find("#eject");
 const error = find("#error");
-const modes = document.querySelectorAll("[data-mode]");
+const modes = document.querySelectorAll<HTMLButtonElement>("[data-mode]");
 
-function preference(name, fallback) {
+function preference(name: string, fallback: string) {
     try { return localStorage.getItem("scd_" + name) ?? fallback; }
     catch { return fallback; }
 }
-function remember(name, value) {
-    try { localStorage.setItem("scd_" + name, value); }
+function remember(name: string, value: string | boolean) {
+    try { localStorage.setItem("scd_" + name, String(value)); }
     catch { /* Local files also work with storage disabled. */ }
 }
 
-function setTheme(dark) {
+function setTheme(dark: boolean) {
     document.documentElement.dataset.theme = dark ? "dark" : "light";
-    find('meta[name="theme-color"]').content = dark ? "#18191f" : "#e7e8eb";
+    find<HTMLMetaElement>('meta[name="theme-color"]').content = dark ? "#18191f" : "#e7e8eb";
     theme.setAttribute("aria-pressed", String(dark));
     theme.title = dark ? "Switch to light mode" : "Switch to dark mode";
 }
 setTheme(preference("theme", "light") === "dark");
 theme.addEventListener("click", () => {
-    setTheme(document.documentElement.dataset.theme !== "dark");
-    remember("theme", document.documentElement.dataset.theme);
+    const dark = document.documentElement.dataset.theme !== "dark";
+    setTheme(dark);
+    remember("theme", dark ? "dark" : "light");
 });
 
-function setDisplay(mode) {
+function setDisplay(mode: string) {
     screen.dataset.display = mode;
     for (const button of modes) button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
 }
@@ -48,14 +65,18 @@ const preferredMode = preference("display", "pixel");
 if (Array.from(modes).some(button => button.dataset.mode === preferredMode)) setDisplay(preferredMode);
 for (const button of modes) {
     button.addEventListener("click", () => {
-        setDisplay(button.dataset.mode);
-        remember("display", screen.dataset.display);
+        const mode = button.dataset.mode;
+        if (!mode) return;
+        setDisplay(mode);
+        remember("display", mode);
     });
 }
 
-const display = find("canvas");
-const graphics = display.getContext("2d", { alpha: false });
-let cartridge, cd, machine, animation, lastTick;
+const display = find<HTMLCanvasElement>("canvas");
+const host = createBrowserHost(display, cause => {
+    showScreen("fault");
+    report(errorMessage(cause));
+});
 let selection = 0;
 const drive = setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen });
 
@@ -68,20 +89,19 @@ function cancelPending() {
     drive.checking(false);
     drive.cancelRead();
 }
-let audio, gain, queuedUntil = 0;
-const playing = new Set();
+
 let muted = preference("muted", "false") === "true";
 volume.value = preference("volume", "50");
 
 function showVolume() {
     const percent = volume.value + "%";
     volume.style.setProperty("--level", percent);
-    find("#volume-level").value = percent;
+    find<HTMLOutputElement>("#volume-level").value = percent;
     mute.setAttribute("aria-pressed", String(muted));
     mute.title = muted ? "Unmute" : "Mute";
     const level = muted ? 0 : volume.valueAsNumber / 100;
     drive.volume(level);
-    if (gain) gain.gain.value = level;
+    host.setVolume(level);
 }
 showVolume();
 volume.addEventListener("input", showVolume);
@@ -92,84 +112,17 @@ mute.addEventListener("click", () => {
     showVolume();
 });
 
-function unlock() {
-    if (!window.AudioContext) return;
-    try {
-        if (!audio) {
-            audio = new AudioContext({ latencyHint: "interactive" });
-            gain = audio.createGain();
-            gain.connect(audio.destination);
-            showVolume();
-        }
-        if (audio.state === "suspended") audio.resume().catch(() => {});
-    } catch { /* A device without sound can still display and control the game. */ }
-}
-window.addEventListener("pointerdown", unlock, { capture: true });
-window.addEventListener("keydown", unlock, { capture: true });
+window.addEventListener("pointerdown", host.unlock, { capture: true });
+window.addEventListener("keydown", host.unlock, { capture: true });
 
-function flush() {
-    for (const source of playing) {
-        source.stop();
-        source.disconnect();
-    }
-    playing.clear();
-    queuedUntil = 0;
-}
-
-function enqueue(samples) {
-    if (!samples.length || audio?.state !== "running" || !gain) return;
-    const now = audio.currentTime;
-    if (queuedUntil > now + 0.15) flush();
-    if (queuedUntil < now + 0.003) queuedUntil = now + 0.045;
-    const block = audio.createBuffer(2, samples.length / 2, machine.audio.sampleRate);
-    const left = block.getChannelData(0), right = block.getChannelData(1);
-    for (let i = 0; i < left.length; i++) {
-        left[i] = samples[2 * i];
-        right[i] = samples[2 * i + 1];
-    }
-    const source = audio.createBufferSource();
-    source.buffer = block;
-    source.connect(gain);
-    source.onended = () => playing.delete(source);
-    playing.add(source);
-    source.start(queuedUntil);
-    queuedUntil += block.duration;
-}
-
-function draw(frame) {
-    if (!frame) return;
-    if (display.width !== frame.width) display.width = frame.width;
-    if (display.height !== frame.height) display.height = frame.height;
-    const pixels = new Uint8ClampedArray(frame.pixels.buffer, frame.pixels.byteOffset, frame.pixels.length);
-    graphics.putImageData(new ImageData(pixels, frame.width, frame.height), 0, 0);
-}
-
-function report(message) {
+function report(message: string) {
     error.textContent = message;
     error.hidden = false;
 }
 
-function animate(now) {
-    if (document.body.dataset.state !== "running") return;
-    // Use elapsed time across refresh rates, with bounded recovery after a host stall.
-    const elapsed = Math.max(0, Math.min(65, now - lastTick));
-    lastTick = now;
-    try {
-        const previous = machine.vdp.frame;
-        machine.runMilliseconds(elapsed);
-        if (machine.vdp.frame !== previous) draw(machine.vdp.frame);
-        enqueue(machine.audio.drain());
-        if (cd) drive.syncTray();
-        animation = requestAnimationFrame(animate);
-    } catch (cause) {
-        showScreen("fault");
-        report(cause.message);
-    }
-}
-
-function showScreen(state) {
-    cancelAnimationFrame(animation);
-    flush();
+function showScreen(state: "idle" | "running" | "paused" | "fault") {
+    const cd = currentCD();
+    host.stop();
     releaseAll();
     const idle = state === "idle", paused = state === "paused", stopped = state === "fault";
     document.body.dataset.state = state;
@@ -195,42 +148,40 @@ function showScreen(state) {
     error.hidden = true;
     progress.update();
     if (paused) progress.flush();
-    if (state === "running") {
-        lastTick = performance.now();
-        screen.focus({ preventScroll: true });
-        animation = requestAnimationFrame(animate);
+    if (state === "running" && session) {
+        focusScreen();
+        host.play(session.machine, cd ? drive.syncTray : undefined);
     }
 }
 
-function start(candidate, bytes) {
+function start(candidate: Genesis, bytes: ArrayBuffer) {
     // Boot through the first frame before retiring the current cartridge.
     const pad = controllers.forCartridge(candidate.cartridge.header?.product);
     candidate.bus.io.setSixButton(1, pad.buttons === "6");
     const battery = progress.prepare(candidate);
     candidate.runFrame();
     candidate.audio.drain();
-    machine = candidate;
-    cd = undefined;
+    session = { kind: "cartridge", machine: candidate, bytes };
     progress.attach(battery);
     controllers.applyLayout(pad);
-    cartridge = bytes;
-    draw(candidate.vdp.frame);
+    host.draw(candidate.vdp.frame);
     showScreen("running");
 }
 
 // Rebuild both processors and the video hardware together. Disc data is
 // immutable and can be shared, while only backup RAM survives a restart.
-function createBios(bytes, image) {
-    const candidate = bootBios(bytes, { sampleRate: audio?.sampleRate });
+function createBios(bytes: ArrayBuffer, image?: Disc): CdSession {
+    const cd = currentCD();
+    const candidate = bootBios(bytes, { sampleRate: host.sampleRate });
     const pad = controllers.forCartridge();
     candidate.machine.bus.io.setSixButton(1, pad.buttons === "6");
     if (cd) candidate.memory.sub.backup.set(cd.memory.sub.backup);
     if (image) candidate.memory.insert(image);
-    return { ...candidate, bytes, pad, bootedWithDisc: !!image };
+    return { kind: "cd", ...candidate, bytes, pad, bootedWithDisc: !!image };
 }
 
 // Keep the current machine live until a new selection draws a frame.
-async function prepareBios(bytes, image, current) {
+async function prepareBios(bytes: ArrayBuffer, image: Disc | undefined, current: () => boolean) {
     const candidate = createBios(bytes, image);
     const core = candidate.machine;
     for (let frame = 0; frame < 240; frame++) {
@@ -248,29 +199,29 @@ async function prepareBios(bytes, image, current) {
     throw new Error("No image after 240 frames. Check this BIOS with npm run bios.");
 }
 
-function startBios(candidate, restart = false) {
-    if (backgroundCD && backgroundCD === cd) backgroundCD = candidate;
-    cd = candidate;
-    machine = cd.machine;
-    cartridge = undefined;
+function startBios(cd: CdSession, restart = false) {
+    if (backgroundCD && backgroundCD === currentCD()) backgroundCD = cd;
+    session = cd;
     progress.attach();
     controllers.applyLayout(cd.pad);
     find("#info-title").textContent = `US BIOS v${cd.info.version}`;
     find("#metadata").title = "Model 1 · SHA-256 " + cd.info.sha256;
-    if (machine.vdp.frame) draw(machine.vdp.frame);
-    else graphics.clearRect(0, 0, display.width, display.height);
+    if (cd.machine.vdp.frame) host.draw(cd.machine.vdp.frame);
+    else host.clear();
     showScreen(!restart && document.body.dataset.state === "paused" ? "paused" : "running");
 }
 
-async function bootDisc(image, current) {
+async function bootDisc(image: Disc, current: () => boolean) {
+    const cd = currentCD();
+    if (!cd) return;
     const candidate = await prepareBios(cd.bytes, image, current);
     if (candidate && current()) startBios(candidate);
 }
 
-async function selectBios(file) {
+async function selectBios(file: File) {
     cancelPending();
     const token = selection;
-    unlock();
+    host.unlock();
     drive.checking(true);
     error.hidden = true;
     try {
@@ -289,22 +240,22 @@ async function selectBios(file) {
     } catch (cause) {
         if (token === selection) {
             drive.checking(false);
-            report(cause.message);
+            report(errorMessage(cause));
         }
     }
 }
 
-async function selectROM(file) {
+async function selectROM(file: File) {
     cancelPending();
     const token = selection;
-    const match = file?.name.match(/^(.+)\.(md|bin|smd)$/i);
+    const match = file.name.match(/^(.+)\.(md|bin|smd)$/i);
     if (!match || !file.size) return report("Choose a non-empty .md, .bin or .smd file.");
-    unlock();
+    host.unlock();
     try {
         checkCartridgeSize(file.size);
         const bytes = await file.arrayBuffer();
         if (selection !== token) return;
-        const candidate = new Genesis(bytes, { filename: file.name, sampleRate: audio?.sampleRate });
+        const candidate = new Genesis(bytes, { filename: file.name, sampleRate: host.sampleRate });
         start(candidate, bytes);
         find("#info-title").textContent = match[1];
         find("#info-title").title = file.name;
@@ -318,23 +269,23 @@ async function selectROM(file) {
         metadata.title = warnings.join(" · ");
     } catch (cause) {
         if (selection !== token) return;
-        const hint = cd && /\.bin$/i.test(file.name) ? " For a disc, select the CUE with all BIN files." : "";
-        report("Could not load this cartridge. " + cause.message + hint);
+        const hint = currentCD() && /\.bin$/i.test(file.name) ? " For a disc, select the CUE with all BIN files." : "";
+        report("Could not load this cartridge. " + errorMessage(cause) + hint);
     }
 }
 
 find("#open-screen").addEventListener("click", () => {
     if (document.body.dataset.state === "paused") pause.click();
-    else if (document.body.dataset.state === "idle" || cd) find("#load-disc").click();
+    else if (document.body.dataset.state === "idle" || currentCD()) find("#load-disc").click();
     else picker.click();
 });
 find("#load-rom").addEventListener("click", () => picker.click());
 picker.addEventListener("change", () => {
-    if (picker.files.length) selectROM(picker.files[0]);
+    if (picker.files?.length) selectROM(picker.files[0]);
     picker.value = "";
 });
 window.addEventListener("dragover", event => {
-    if (!event.dataTransfer.types.includes("Files")) return;
+    if (!event.dataTransfer?.types.includes("Files")) return;
     event.preventDefault();
     document.body.classList.add("dragging");
 });
@@ -344,22 +295,16 @@ window.addEventListener("dragleave", event => {
 window.addEventListener("drop", event => {
     event.preventDefault();
     document.body.classList.remove("dragging");
-    const files = Array.from(event.dataTransfer.files);
-    const item = event.dataTransfer.items.length === 1 ? event.dataTransfer.items[0] : undefined;
-    const entry = item?.webkitGetAsEntry?.();
-    if (entry?.isDirectory) drive.selectFolder(entry, item.getAsFileSystemHandle?.());
-    else if (isDiscDrop(files) || /\.(7z|zip)$/i.test(files[0]?.name)) drive.select(files);
-    else if (files.length) selectROM(files[0]);
+    if (event.dataTransfer) drive.drop(event.dataTransfer, selectROM);
 });
 eject.addEventListener("click", () => {
     cancelPending();
     progress.flush();
     progress.attach();
-    cd = undefined;
+    session = undefined;
     showScreen("idle");
-    machine = cartridge = undefined;
     controllers.applyLayout();
-    graphics.clearRect(0, 0, display.width, display.height);
+    host.clear();
     find("#info-title").textContent = "No ROM loaded";
     find("#info-title").removeAttribute("title");
     find("#metadata").textContent = "Drop a ROM here";
@@ -372,6 +317,7 @@ pause.addEventListener("click", () => {
 reset.addEventListener("click", () => {
     cancelPending();
     try {
+        const cd = currentCD();
         if (cd?.bootedWithDisc) {
             // Eject removes the disc but leaves the game's graphics in video RAM.
             const next = createBios(cd.bytes, cd.memory.media);
@@ -379,35 +325,38 @@ reset.addEventListener("click", () => {
             startBios(next, true);
         } else if (cd) {
             // Preserve the BIOS front-panel reset gesture for opening an empty tray.
-            machine.resetMain();
+            cd.machine.resetMain();
             showScreen("running");
-        } else start(new Genesis(cartridge, { sampleRate: audio?.sampleRate }), cartridge);
+        } else if (session?.kind === "cartridge") {
+            start(new Genesis(session.bytes, { sampleRate: host.sampleRate }), session.bytes);
+        }
     } catch (cause) {
-        report(cause.message);
+        report(errorMessage(cause));
     }
 });
 
 // Each source owns its own holds, including a diagonal from a single pointer.
-const keys = {
+type Input = Button | "pause";
+type Source = string | number | HTMLElement;
+const keys: Partial<Record<string, Input>> = {
     ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right",
     KeyA: "x", KeyS: "y", KeyD: "z", KeyM: "mode",
     KeyZ: "a", KeyX: "b", KeyC: "c", Enter: "start", Space: "pause"
 };
-const inputs = new Map();
-const pads = document.querySelectorAll("[data-pad]");
+const inputs = new Map<Source, Input[]>();
+const pads = controls.map(name => ({ name, button: find<HTMLButtonElement>(`[data-pad="${name}"]`) }));
 const keycaps = document.querySelectorAll("kbd");
 
-function setHeld(source, buttons) {
+function setHeld(source: Source, buttons: Input[]) {
     if (!buttons.length) inputs.delete(source);
     else inputs.set(source, buttons);
     const active = new Set([...inputs.values()].flat());
-    machine?.bus.io.setPad(1, Object.fromEntries([...active].map(key => [key, true])));
-    for (const button of pads) {
-        const name = button.dataset.pad;
-        button.classList.toggle("held", active.has(name));
-    }
+    const pad: Pad = {};
+    for (const key of active) if (key !== "pause") pad[key] = true;
+    session?.machine.bus.io.setPad(1, pad);
+    for (const { name, button } of pads) button.classList.toggle("held", active.has(name));
     for (const cap of keycaps) {
-        const name = keys[cap.dataset.key];
+        const name = keys[cap.dataset.key ?? ""];
         if (name) cap.classList.toggle("held", active.has(name));
     }
 }
@@ -418,12 +367,12 @@ function releaseAll() {
 window.addEventListener("keydown", event => {
     if (configuring() || event.ctrlKey || event.metaKey || event.altKey) return;
     let name = keys[event.code];
+    if (!name || editing(event.target)) return;
     if (!sixButtons() && ["x", "y", "z", "mode"].includes(name)) return;
-    if (!name || event.target.matches?.("input, select, textarea")) return;
-    const button = event.target.closest?.("button");
+    const button = event.target instanceof Element ? event.target.closest("button") : null;
     if (button && (event.code === "Enter" || event.code === "Space")) {
-        if (!button.dataset.pad) return;
-        name = button.dataset.pad;
+        name = pads.find(pad => pad.button === button)?.name;
+        if (!name) return;
     }
     event.preventDefault();
     if (event.repeat || (name === "pause" && pause.disabled)) return;
@@ -435,39 +384,41 @@ window.addEventListener("keyup", event => {
 });
 
 const rocker = find(".rocker");
-function directions(event) {
+function directions(event: PointerEvent) {
     const rect = rocker.getBoundingClientRect();
     const x = (event.clientX - rect.left) / rect.width - 0.5;
     const y = (event.clientY - rect.top) / rect.height - 0.5;
-    const held = [];
+    const held: Button[] = [];
     if (Math.hypot(x, y) < 0.08 || Math.hypot(x, y) > 0.75) return held;
     if (Math.abs(x) > Math.abs(y) * 0.42) held.push(x < 0 ? "left" : "right");
     if (Math.abs(y) > Math.abs(x) * 0.42) held.push(y < 0 ? "up" : "down");
     return held;
 }
-for (const target of [rocker, ...document.querySelectorAll(".actions button, .switches button, #pause-btn")]) {
+function bindPointer(target: HTMLElement, input?: Input) {
     target.addEventListener("pointerdown", event => {
-        if (event.button !== 0 || target.disabled) return;
+        if (event.button !== 0 || target.matches(":disabled")) return;
         event.preventDefault();
         if (target !== pause) screen.focus({ preventScroll: true });
         target.setPointerCapture(event.pointerId);
-        setHeld(event.pointerId, target === rocker ? directions(event) : [target.dataset.pad ?? "pause"]);
+        setHeld(event.pointerId, input ? [input] : directions(event));
     });
     target.addEventListener("lostpointercapture", event => setHeld(event.pointerId, []));
 }
+bindPointer(rocker);
+bindPointer(pause, "pause");
 rocker.addEventListener("pointermove", event => {
     if (rocker.hasPointerCapture(event.pointerId)) setHeld(event.pointerId, directions(event));
 });
-for (const event of ["pointerup", "pointercancel"]) {
+for (const event of ["pointerup", "pointercancel"] as const) {
     window.addEventListener(event, e => {
         if (inputs.has(e.pointerId)) setHeld(e.pointerId, []);
     });
 }
-for (const button of pads) {
+for (const { name, button } of pads) {
+    if (!rocker.contains(button)) bindPointer(button, name);
     // Allow a keyboard or assistive technology to activate a focused button.
     button.addEventListener("click", event => {
         if (event.detail) return;
-        const name = button.dataset.pad;
         setHeld(button, [name]);
         setTimeout(() => setHeld(button, []), 100);
     });
@@ -479,18 +430,18 @@ function suspend() {
 }
 // A visible CD session loses focus to the native file picker or file manager.
 // Keep the drive running. A hidden tab still suspends and a manual pause stays put.
-let backgroundCD;
+let backgroundCD: CdSession | undefined;
 document.addEventListener("visibilitychange", () => {
     if (document.hidden) {
-        backgroundCD = document.body.dataset.state === "running" ? cd : undefined;
+        backgroundCD = document.body.dataset.state === "running" ? currentCD() : undefined;
         suspend();
     } else {
-        if (backgroundCD && backgroundCD === cd && document.body.dataset.state === "paused") showScreen("running");
+        if (backgroundCD && backgroundCD === currentCD() && document.body.dataset.state === "paused") showScreen("running");
         backgroundCD = undefined;
     }
 });
 window.addEventListener("blur", () => {
-    if (!cd) suspend();
+    if (!currentCD()) suspend();
     releaseAll();
     document.body.classList.remove("dragging");
 });
@@ -498,14 +449,14 @@ const progress = setupProgress({
     configuring,
     restored: candidate => {
         candidate.bus.io.setSixButton(1, sixButtons());
-        draw(candidate.vdp.frame);
+        host.draw(candidate.vdp.frame);
         showScreen(document.body.dataset.state === "paused" ? "paused" : "running");
     }
 });
 showScreen("idle");
 const controllers = setupControllers({
     preference, remember, suspend, resume: () => showScreen("running"),
-    changeType: () => machine?.bus.io.setSixButton(1, sixButtons()),
+    changeType: () => session?.machine.bus.io.setSixButton(1, sixButtons()),
     setHeld: buttons => {
         if (buttons.join() !== (inputs.get("gamepad") ?? []).join()) setHeld("gamepad", buttons);
     }

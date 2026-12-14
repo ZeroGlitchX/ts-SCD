@@ -8,7 +8,7 @@ The cartridge hardware and prior measurements below come from ts-GEN at `1fde2e4
 
 ## What exists today
 
-[The page](../index.html) shows [original 320 × 224 standby art](../assets/standby.png) until a cartridge is loaded. The [browser host](../app.js) draws the VDP canvas and sends stereo samples to Web Audio. The [stylesheet](../styles.css) implements the console, filters and two themes.
+[The page](../index.html) shows [original 320 × 224 standby art](../assets/standby.png) until a cartridge is loaded. The [browser host](../src/browser.ts) draws the VDP canvas and sends stereo samples to Web Audio. The [stylesheet](../styles.css) implements the console, filters and two themes.
 
 | Implemented module | Scope and limits |
 | --- | --- |
@@ -27,9 +27,9 @@ The cartridge hardware and prior measurements below come from ts-GEN at `1fde2e4
 | [vdp.ts](../src/vdp.ts), [videoTiming.ts](../src/videoTiming.ts) | Video ports, FIFO, read-ahead, DMA, beam counters, interrupts and CPU waits. |
 | [mode5.ts](../src/mode5.ts) | Scanline composition of planes, window and sprites with Shadow/Highlight in H32 and H40. |
 | [ym2612.ts](../src/ym2612.ts), [psg.ts](../src/psg.ts), [mixer.ts](../src/mixer.ts) | Timed FM, DAC, PSG, timer flags and stereo output. |
-| [gamepads.ts](../src/gamepads.ts), [controllers.js](../controllers.js) | Browser pad selection, raw and standard inputs, per-device assignments and live testing. |
+| [gamepads.ts](../src/gamepads.ts), [controllers.ts](../src/controllers.ts) | Browser pad selection, raw and standard inputs, per-device assignments and live testing. |
 | [state.ts](../src/state.ts) | Bounded binary IO for versioned and checksummed machine snapshots and cartridge memory. |
-| [progress.js](../progress.js), [storage.js](../storage.js) | Save controls, keyboard shortcuts, IndexedDB slots, battery storage and tab-only recovery. |
+| [progress.ts](../src/progress.ts), [storage.ts](../src/storage.ts) | Save controls, keyboard shortcuts, IndexedDB slots, battery storage and tab-only recovery. |
 | [genesis.ts](../src/genesis.ts) | Cartridge entry point, region selection, battery data and validated machine replacement on load or restore. |
 | [machine.ts](../src/machine.ts) | Shared console assembly, instruction stepping, master tick budgets and native frames. |
 
@@ -382,7 +382,7 @@ Use `machine.bus.io.setPad(1, { right: true, a: true })` or pass `null` to disco
 
 The pad returns to the initial phase after approximately 1.5 ms without a rising edge. This timeout is a model parameter. For the sequence see [Sega’s six-button specification](#hardware-references), [Genesis Plus GX controller logic](https://github.com/ekeeke/Genesis-Plus-GX/blob/2499cd3e3d1d8b7d0130d8b2825adb4cc608b2c0/core/input_hw/gamepad.c#L128-L175) and our controller tests.
 
-The [browser adapter](../controllers.js) polls focused pages for new presses, including controllers with an empty mapping string. The profile key uses the browser’s controller ID, mapping type and button/axis counts. Identical devices presenting the same ID and shape share a profile. Automatic selection follows the last active controller. Pinned selection waits for the matching profile. Physical button order depends on the device and browser. The [setup guide](../README.md#gamepad-setup) lists the browser defaults for both layouts. A stored profile takes priority. The mapping tests also replay the different button order from a live Linux joystick test on a raw `0079:0011` device.
+The [browser adapter](../src/controllers.ts) polls focused pages for new presses, including controllers with an empty mapping string. The profile key uses the browser’s controller ID, mapping type and button/axis counts. Identical devices presenting the same ID and shape share a profile. Automatic selection follows the last active controller. Pinned selection waits for the matching profile. Physical button order depends on the device and browser. The [setup guide](../README.md#gamepad-setup) lists the browser defaults for both layouts. A stored profile takes priority. The mapping tests also replay the different button order from a live Linux joystick test on a raw `0079:0011` device.
 
 **Forgotten Worlds** — On a six-button port the game reaches Game Over immediately after the introductory scene. With identical inputs on a three-button port it enters stage one. This [compatibility issue](https://github.com/OpenEmu/OpenEmu/issues/1120) is handled in the browser’s [pad selection](../src/gamepads.ts). Product `00004016` selects three buttons on load and reset. Any pad type change during that session is temporary. The saved preference and device mappings remain available when switching games. A failed cartridge load leaves the current layout intact.
 
@@ -410,7 +410,7 @@ The mixer advances FM in native periods and takes the latest stereo sample at ea
 
 ### Browser playback
 
-`npm run build` compiles the strict core for Node and bundles [app.js](../app.js) and the same TypeScript sources into `dist/app.js` with esbuild. The classic script works on `file://`. Cartridge bytes stay in memory. A replacement must pass parsing, reset and its first frame before replacing the session. A selection token prevents an older read completing after a new selection, reset or eject. Later runtime faults stop the machine and show the failing access.
+`npm run build:preview` compiles [main.ts](../src/main.ts) and the emulator core with strict TypeScript. esbuild bundles the compiled entry point `dist/main.js` into `dist/app.js`. The classic script works on `file://`. Cartridge bytes stay in memory. A replacement must pass parsing, reset and its first frame before replacing the session. A selection token prevents an older read completing after a new selection, reset or eject. Later runtime faults stop the machine and show the failing access.
 
 Elapsed animation timestamps supply master ticks. A callback catches up by at most 65 ms after a stall. The host displays the latest completed frame at the existing screen aspect ratio. It queues Web Audio buffers with a 45 ms starting lead, discards an excessive backlog above 150 ms and changes volume through a gain node. Leaving the window, pausing, replacing, resetting and ejecting clear queued sound and held controls. Heavy host load can still interrupt audio.
 
@@ -445,7 +445,7 @@ A Sonic run of 17,978 frames produced 14,400,826 stereo sample pairs at 48 kHz o
 
 ### Browser storage
 
-The [browser](../progress.js) saves nine slots per game in IndexedDB. A quick slot remains in memory. The store keeps a fallback copy until a write commits. The game key and slot are captured before asynchronous work, and the active session must still match before applying a result. A failed write keeps the copy available for the current tab. Loading flushes stale audio, clears held buttons, redraws the saved picture and retains the current pause state and controller layout.
+The [browser](../src/progress.ts) saves nine slots per game in IndexedDB. A quick slot remains in memory. The store keeps a fallback copy until a write commits. The game key and slot are captured before asynchronous work, and the active session must still match before applying a result. A failed write keeps the copy available for the current tab. Loading flushes stale audio, clears held buttons, redraws the saved picture and retains the current pause state and controller layout.
 
 `saveBattery()` and `loadBattery(bytes)` use a separate versioned record for committed SRAM or EEPROM bytes. The browser checks for changes once a second and on pause, replacement, eject and page hide. It writes changed records to local storage, retains failed updates for retry and restores them before the new machine’s first frame. The UI uses `loadState(bytes, { preserveBattery: true })` so an older snapshot cannot immediately rewind the current cartridge memory. The core defaults to exact replay with battery bytes included.
 

@@ -1,34 +1,45 @@
+/** Connects the active cartridge to save slots and quick save shortcuts. */
 import { Battery, Slots } from "./storage.js";
+import type { Genesis } from "./genesis.js";
+import { editing, find } from "./dom.js";
 
-const slot = document.querySelector("#save-slot");
-const save = document.querySelector("#save-state");
-const load = document.querySelector("#load-state");
-const status = document.querySelector("#state-status");
+const slot = find<HTMLSelectElement>("#save-slot");
+const save = find<HTMLButtonElement>("#save-state");
+const load = find<HTMLButtonElement>("#load-state");
+const status = find("#state-status");
 const slots = new Slots();
-let timer;
+let timer: number | undefined;
 
-function notify(message) {
+function notify(message: string) {
     clearTimeout(timer);
     status.textContent = message;
     timer = setTimeout(() => status.textContent = "", 3800);
 }
 
-function mark(option, used) {
+function mark(option: HTMLOptionElement, used: boolean) {
     option.textContent = "Slot " + option.value + (used ? " ✓" : "");
 }
 
 for (let i = 1; i <= 9; i++) slot.add(new Option("Slot " + i, String(i)));
 
-export function setupProgress({ restored, configuring }) {
-    let current, quick, quickKey;
+interface ProgressHost {
+    restored(machine: Genesis): void;
+    configuring(): boolean;
+}
+
+export function setupProgress({ restored, configuring }: ProgressHost) {
+    let current: Battery | undefined;
+    let quick: Uint8Array | undefined;
+    let quickKey: string | undefined;
+    let busy = false;
     function update() {
-        const busy = !current || current.busy;
-        slot.disabled = load.disabled = busy;
-        save.disabled = busy || document.body.dataset.state === "fault";
+        slot.disabled = load.disabled = !current || busy;
+        save.disabled = slot.disabled || document.body.dataset.state === "fault";
     }
 
-    function attach(battery) {
+    function attach(battery?: Battery) {
         current = battery;
+        busy = false;
         status.textContent = "";
         if (current?.warning) notify(current.warning);
         const key = current?.machine.saveKey;
@@ -39,18 +50,20 @@ export function setupProgress({ restored, configuring }) {
         }
         for (const option of slot.options) mark(option, false);
         if (key) slots.occupied(key).then(list => {
-            if (current === battery) for (const id of list) mark(slot.options[Number(id) - 1], true);
+            if (current === battery) {
+                for (const option of slot.options) if (list.includes(option.value)) mark(option, true);
+            }
         });
         update();
     }
 
-    async function useSlot(write, id) {
+    async function useSlot(write: boolean, id?: string) {
         const owner = current;
-        if (!owner || owner.busy || (write && save.disabled)) return;
+        if (!owner || busy || (write && save.disabled)) return;
         if (id) slot.value = id;
         const name = id ? "Slot " + id : "Quick state";
         const machine = owner.machine;
-        owner.busy = true;
+        busy = true;
         update();
         try {
             if (write) {
@@ -69,10 +82,12 @@ export function setupProgress({ restored, configuring }) {
                 notify(name + " loaded");
             }
         } catch (cause) {
-            if (current === owner) notify(name + " · " + (cause?.message || "Storage unavailable"));
+            if (current === owner) notify(name + " · " + (cause instanceof Error ? cause.message : "Storage unavailable"));
         } finally {
-            owner.busy = false;
-            if (current === owner) update();
+            if (current === owner) {
+                busy = false;
+                update();
+            }
         }
     }
     const quickCaps = document.querySelectorAll('kbd[data-key="F5"], kbd[data-key="F8"]');
@@ -87,9 +102,9 @@ export function setupProgress({ restored, configuring }) {
         if (!current || configuring() || e.ctrlKey || e.altKey || e.metaKey) return;
         const quickAction = e.code === "F5" || e.code === "F8";
         const digit = e.code.match(/^Digit([1-9])$/);
-        if (!quickAction && (!digit || e.target.matches?.("input, select, textarea"))) return;
+        if (!quickAction && (!digit || editing(e.target))) return;
         e.preventDefault();
-        if (quickAction) document.querySelector(`kbd[data-key="${e.code}"]`).classList.add("held");
+        if (quickAction) find(`kbd[data-key="${e.code}"]`).classList.add("held");
         if (!e.repeat) useSlot(quickAction ? e.code === "F5" : e.shiftKey, digit?.[1]);
     });
 
@@ -100,7 +115,7 @@ export function setupProgress({ restored, configuring }) {
     }
     setInterval(flush, 1000);
     window.addEventListener("pagehide", flush);
-    return { update, attach, flush, prepare(machine) {
+    return { update, attach, flush, prepare(machine: Genesis) {
         flush();
         return new Battery(machine);
     }};

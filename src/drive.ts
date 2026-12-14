@@ -1,20 +1,38 @@
 // Keep local previews in standby and mount validated data tracks in a running CD session.
-import { previewDisc } from "./src/cd/preview.ts";
-import { readDisc } from "./src/cd/disc.ts";
+import { isDiscDrop, previewDisc } from "./cd/preview.js";
+import { readDisc, type Disc } from "./cd/disc.js";
+import type { CdBootMemory } from "./cd/bootMemory.js";
+import { errorMessage, find } from "./dom.js";
 
-export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen }) {
-    const find = selector => document.querySelector(selector);
+type Preview = ReturnType<typeof previewDisc<File>>;
+interface DriveHost {
+    report(message: string): void;
+    cancelPending(): void;
+    selectBios(file: File): Promise<void>;
+    bootDisc(image: Disc, current: () => boolean): Promise<void>;
+    focusScreen(): void;
+}
+
+// Chromium offers a handle during the drop event, in addition to the legacy entry.
+interface DropItem extends DataTransferItem {
+    getAsFileSystemHandle?(): Promise<FileSystemDirectoryHandle | FileSystemFileHandle | null>;
+}
+
+export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen }: DriveHost) {
     const drive = find(".drive");
-    const toggle = find("#tray-toggle");
-    const tray = find("#tray");
-    const discPicker = find("#disc-file");
-    const biosPicker = find("#bios-file");
+    const toggle = find<HTMLButtonElement>("#tray-toggle");
+    const tray = find<HTMLButtonElement>("#tray");
+    const discPicker = find<HTMLInputElement>("#disc-file");
+    const biosPicker = find<HTMLInputElement>("#bios-file");
     const biosButton = find("#load-bios");
     const player = new Audio();
     const play = find("#play-track");
     const track = find("#track");
-    let disc, hardware, trackIndex = 0, url;
-    let previewFiles, generation = 0, mountedTitle;
+    let disc: Preview | undefined;
+    let hardware: CdBootMemory | undefined;
+    let trackIndex = 0, generation = 0;
+    let url: string | undefined, mountedTitle: string | undefined;
+    let previewFiles: File[] | undefined;
     const load = find("#load-disc");
 
     function releaseTrack() {
@@ -30,23 +48,29 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         const file = disc?.tracks[trackIndex];
         track.textContent = track.title = file?.name ?? "";
         find(".audition").hidden = !file;
-        find("#previous-track").disabled = find("#next-track").disabled = !(disc?.tracks.length > 1);
+        find<HTMLButtonElement>("#previous-track").disabled =
+            find<HTMLButtonElement>("#next-track").disabled = (disc?.tracks.length ?? 0) < 2;
     }
 
     // Only user-selected audio files can be auditioned. This player has no emulated clock.
     async function playFile() {
         if (!url) {
-            url = URL.createObjectURL(disc.tracks[trackIndex]);
+            const file = disc?.tracks[trackIndex];
+            if (!file) return;
+            url = URL.createObjectURL(file);
             player.src = url;
         }
         const current = url;
         find("#error").hidden = true;
         try { await player.play(); }
         catch (error) {
-            if (current === url && error.name !== "AbortError") report("This browser couldn’t play the selected audio file.");
+            if (current === url && !(error instanceof Error && error.name === "AbortError")) {
+                report("This browser couldn’t play the selected audio file.");
+            }
         }
     }
-    function step(delta) {
+    function step(delta: number) {
+        if (!disc?.tracks.length) return;
         const resume = !player.paused;
         releaseTrack();
         trackIndex = (trackIndex + delta + disc.tracks.length) % disc.tracks.length;
@@ -66,7 +90,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
     player.addEventListener("pause", playback);
     playback();
 
-    function render(open) {
+    function render(open: boolean) {
         drive.toggleAttribute("data-open", open);
         toggle.title = open ? "Close tray" : disc ? "Eject disc" : "Open tray";
         toggle.setAttribute("aria-label", toggle.title);
@@ -106,7 +130,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         tray.title = mountedTitle ? "Replace " + mountedTitle : "Choose disc files";
         tray.setAttribute("aria-label", tray.title);
     }
-    function replace(next, open = false, files) {
+    function replace(next: Preview | undefined, open = false, files?: File[]) {
         cancelPending();
         releaseTrack();
         disc = next;
@@ -118,7 +142,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         render(open);
     }
     // A new selection, eject, reset or cartridge load supersedes an outstanding read.
-    async function select(files) {
+    async function select(files: File[]) {
         if (tray.disabled) return report("Eject the cartridge before loading a disc.");
         cancelPending();
         const token = generation;
@@ -137,7 +161,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
             await bootDisc(image, () => token === generation && target === hardware);
             if (token === generation) mountedTitle = next.title;
         } catch (error) {
-            if (token === generation) report(error.message);
+            if (token === generation) report(errorMessage(error));
         } finally {
             if (target && token === generation) {
                 load.removeAttribute("aria-busy");
@@ -148,27 +172,27 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
     }
     // Request the handle during the drop event. On local HTML pages Chrome
     // can supply this handle even when the legacy directory URI is unusable.
-    async function selectFolder(entry, handle) {
+    async function selectFolder(entry: FileSystemDirectoryEntry, handle?: Promise<FileSystemDirectoryHandle | FileSystemFileHandle | null>) {
         if (tray.disabled) return report("Eject the cartridge before loading a disc.");
         cancelPending();
         const token = generation;
         const media = /\.(cue|bin|iso|chd|wav|flac|ogg|mp3)$/i;
         try {
             const folder = await handle?.catch(() => undefined);
-            const files = [];
+            const files: File[] = [];
             if (folder?.kind === "directory") {
                 for await (const item of folder.values()) {
                     if (token !== generation) return;
-                    if (item.kind === "file" && media.test(item.name)) files.push(await item.getFile());
+                    if (item.kind === "file" && media.test(item.name)) files.push(await (item as FileSystemFileHandle).getFile());
                 }
             } else {
                 const reader = entry.createReader();
                 while (token === generation) {
-                    const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+                    const entries = await new Promise<FileSystemEntry[]>((resolve, reject) => reader.readEntries(resolve, reject));
                     if (!entries.length) break;
                     for (const item of entries) {
                         if (item.isFile && media.test(item.name)) {
-                            files.push(await new Promise((resolve, reject) => item.file(resolve, reject)));
+                            files.push(await new Promise<File>((resolve, reject) => (item as FileSystemFileEntry).file(resolve, reject)));
                         }
                     }
                 }
@@ -185,43 +209,51 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         syncTray();
         focusScreen();
     });
-    for (const target of [tray, find("#load-disc")]) {
+    for (const target of [tray, load]) {
         target.addEventListener("click", () => discPicker.click());
     }
     discPicker.addEventListener("change", () => {
-        if (discPicker.files.length) select(Array.from(discPicker.files));
+        if (discPicker.files?.length) select(Array.from(discPicker.files));
         discPicker.value = "";
     });
     discPicker.addEventListener("cancel", focusScreen);
     biosButton.addEventListener("click", () => biosPicker.click());
     biosPicker.addEventListener("change", () => {
-        const file = biosPicker.files[0];
+        const file = biosPicker.files?.[0];
         biosPicker.value = "";
         if (file && !biosButton.hidden) selectBios(file);
     });
 
     return {
-        select, selectFolder, syncTray, cancelRead,
-        async readPreview() {
-            if (!previewFiles) return;
-            try { return { title: disc.title, image: await readDisc(previewFiles) }; }
-            catch (error) { return { error: error.message }; }
+        syncTray, cancelRead,
+        drop(transfer: DataTransfer, selectROM: (file: File) => void) {
+            const files = Array.from(transfer.files);
+            const item: DropItem | undefined = transfer.items.length === 1 ? transfer.items[0] : undefined;
+            const entry = item?.webkitGetAsEntry?.();
+            if (entry?.isDirectory) selectFolder(entry as FileSystemDirectoryEntry, item?.getAsFileSystemHandle?.());
+            else if (isDiscDrop(files) || /\.(7z|zip)$/i.test(files[0]?.name ?? "")) select(files);
+            else if (files.length) selectROM(files[0]);
         },
-        mounted(title) {
+        async readPreview() {
+            if (!previewFiles || !disc) return;
+            try { return { title: disc.title, image: await readDisc(previewFiles) }; }
+            catch (error) { return { error: errorMessage(error) }; }
+        },
+        mounted(title: string) {
             mountedTitle = title;
             syncTray(true);
         },
-        checking(active) {
+        checking(active: boolean) {
             if (active) biosButton.setAttribute("aria-busy", "true");
             else biosButton.removeAttribute("aria-busy");
             if (!tray.disabled && !hardware) render(drive.hasAttribute("data-open"));
         },
         pause: () => player.pause(),
-        volume(level) {
+        volume(level: number) {
             player.muted = level === 0;
             player.volume = level;
         },
-        standby(idle, memory) {
+        standby(idle: boolean, memory?: CdBootMemory) {
             if (hardware?.media !== memory?.media) mountedTitle = undefined;
             hardware = memory;
             if (!idle) previewFiles = undefined;

@@ -15,10 +15,10 @@ Use Node.js 22 and npm from this directory.
 ```sh
 npm ci
 npm run typecheck
-npm exec -- esbuild app.js --bundle --target=es2022 --format=iife --legal-comments=inline --outfile=dist/app.js
+npm run build:preview
 ```
 
-Open [index.html](index.html) in a browser. Run the esbuild command again after editing the source. No server or network connection is required to play.
+Open [index.html](index.html) in a browser. No server or network connection is required to play. After editing the TypeScript in [src/](src/), run `npm run build:preview` again to rebuild `dist/app.js`.
 
 The standalone packager and diagnostics live in local `scripts/` and `tests/` directories. With the local packager installed, `npm run build` also produces `dist/ts-SCD.html` with the artwork, font, scripts and styles embedded.
 
@@ -154,6 +154,6 @@ Keep cartridges, firmware, saves, states, traces and builds out of Git. The deve
 
 ## Check a change
 
-Run `npm run typecheck`, `node --check app.js` and `node --check drive.js`. With the local tools installed, run `npm test` as well. Open the built page at 1280 × 720, 1024 × 768 and 390 × 844 in both themes. Check a held diagonal plus B, pointer cancellation, focus loss, keyboard navigation and mute. Try a rejected file while another is selected, then eject and load the same file again. No commercial cartridges are needed for these checks.
+Run `npm run typecheck` to check the full app and verify that the emulator core compiles without browser types. With the local tools installed, run `npm test` as well. Open the built page at 1280 × 720, 1024 × 768 and 390 × 844 in both themes. Check a held diagonal plus B, pointer cancellation, focus loss, keyboard navigation and mute. Try a rejected file while another is selected, then eject and load the same file again. No commercial cartridges are needed for these checks.
 
 [Press Start 2P](assets/press-start-2p.woff2) is bundled under the [SIL Open Font License](assets/press-start-2p-LICENSE.txt).
