@@ -71,13 +71,18 @@ export function createBrowserHost(display: HTMLCanvasElement, onFault: (cause: u
         flush();
     }
 
-    function play(machine: Genesis | Machine, onFrame?: () => void) {
+    function play(machine: Genesis | Machine, onFrame?: () => void, ready?: () => boolean) {
         let lastTick = performance.now();
         function animate(now: number) {
             // Use elapsed time across refresh rates, with bounded recovery after a host stall.
             const elapsed = Math.max(0, Math.min(65, now - lastTick));
             lastTick = now;
             try {
+                // A pending local read must not advance the game past its soundtrack.
+                if (ready && !ready()) {
+                    animation = requestAnimationFrame(animate);
+                    return;
+                }
                 const previous = machine.vdp.frame;
                 machine.runMilliseconds(elapsed);
                 if (machine.vdp.frame !== previous) draw(machine.vdp.frame);

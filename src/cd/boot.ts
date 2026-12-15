@@ -1,22 +1,96 @@
-/** Boots the two-CPU Sega CD or isolates the main processor for the original upload diagnostic. */
+/** Boots the Sega CD, manages battery and machine saves, and runs the isolated BIOS upload diagnostic. */
 import type { Transfer } from "../arbiter.js";
 import { hex, UnmappedAccess } from "../bus.js";
 import { Machine, type Hooks } from "../machine.js";
 import type { Instruction } from "../m68k.js";
-import { NTSC } from "../region.js";
 import { parseBios } from "./bios.js";
 import type { CdEvent } from "./gate.js";
+import { State } from "../state.js";
+import type { Disc } from "./disc.js";
 import { CdBootMemory } from "./bootMemory.js";
 
-export function bootBios(input: Uint8Array | ArrayBuffer, hooks: Hooks & {
+interface CdHooks extends Hooks {
     cdTrace?: (event: CdEvent) => void;
     subTrace?: (event: Instruction) => void;
     holdSub?: boolean;
-} = {}) {
-    const { rom, info } = parseBios(input);
-    const memory = new CdBootMemory(rom, NTSC, hooks.cdTrace, hooks.holdSub, hooks.subTrace);
-    const machine = new Machine({ source: "expansion", expansionPresent: true, timing: NTSC, memory }, hooks);
+}
+
+function assemble({ rom, info, timing }: ReturnType<typeof parseBios>, hooks: CdHooks, disc?: Disc, state?: State) {
+    const memory = new CdBootMemory(rom, timing, hooks.cdTrace, hooks.holdSub, hooks.subTrace, info.model);
+    if (disc) memory.insert(disc);
+    const machine = new Machine({ source: "expansion", expansionPresent: true, timing, memory }, hooks, state);
     return { info, machine, memory };
+}
+
+export function bootBios(input: Uint8Array | ArrayBuffer, hooks: CdHooks = {}) {
+    return assemble(parseBios(input), hooks);
+}
+
+/** A console owns its firmware and swaps the live pair of processors only after a complete restore. */
+export class SegaCD {
+    private readonly image: ReturnType<typeof parseBios>;
+    private active: ReturnType<typeof assemble>;
+    private startedWithDisc: boolean;
+
+    constructor(input: Uint8Array | ArrayBuffer, private readonly hooks: CdHooks = {}, disc?: Disc) {
+        this.image = parseBios(input);
+        this.active = assemble(this.image, hooks, disc);
+        this.startedWithDisc = !!disc;
+    }
+
+    get machine() { return this.active.machine; }
+    get memory() { return this.active.memory; }
+    get info() { return this.image.info; }
+    get bootedWithDisc() { return this.startedWithDisc; }
+    get batteryKey() { return `cd/${this.info.model}/${this.info.region}`; }
+    get saveKey() { return `${this.batteryKey}/${this.info.sha256}/${this.memory.media?.id ?? "empty"}`; }
+
+    saveBattery() {
+        const state = new State("backup", this.batteryKey);
+        state.block(this.memory.sub.backup);
+        return state.finish();
+    }
+
+    loadBattery(bytes: Uint8Array) {
+        if (!(bytes instanceof Uint8Array)) throw new Error("Invalid backup RAM");
+        const state = new State("backup", this.batteryKey, bytes);
+        const candidate = new Uint8Array(this.memory.sub.backup.length);
+        state.block(candidate);
+        state.finish();
+        this.memory.sub.backup.set(candidate);
+    }
+
+    private snapshot(data?: Uint8Array) {
+        const state = new State("cd", this.saveKey, data);
+        state.expect(this.info.standard + "/" + this.machine.audio.sampleRate, "Different video region or audio sample rate");
+        return state;
+    }
+
+    async saveState() {
+        if (this.machine.cpu.fault || this.memory.sub.cpu.fault) throw new Error("Cannot save a stopped machine");
+        const disc = this.memory.media;
+        const state = this.snapshot();
+        state.flag(this.startedWithDisc);
+        // Capture the button-press instant, even on the first soundtrack scan.
+        this.machine.syncState(state);
+        if (disc) state.expect(await disc.audioId(), "Different disc audio");
+        return state.finish();
+    }
+
+    async loadState(data: Uint8Array, { preserveBattery = false } = {}) {
+        if (!(data instanceof Uint8Array)) throw new Error("Invalid CD save state");
+        const active = this.active;
+        const disc = active.memory.media;
+        const state = this.snapshot(data);
+        const startedWithDisc = state.flag(false);
+        const candidate = assemble(this.image, this.hooks, disc, state);
+        if (disc) state.expect(await disc.audioId(), "Different disc audio");
+        state.finish();
+        if (active !== this.active || active.memory.media !== disc) throw new Error("CD session changed");
+        if (preserveBattery) candidate.memory.sub.backup.set(active.memory.sub.backup);
+        this.startedWithDisc = startedWithDisc;
+        this.active = candidate;
+    }
 }
 
 const MAX_INSTRUCTIONS = 2_000_000;

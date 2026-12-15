@@ -1,4 +1,5 @@
 /** Shares a single Word RAM store between the 2M window and both 1M banks, including cell and dot access. */
+import type { State } from "../state.js";
 type Width = 8 | 16;
 
 // The five column-major cell regions contain strips 256, 128, 64, 32 and 32 lines high.
@@ -95,5 +96,11 @@ export class WordRam {
             case 2: return next || old;
             default: return old;
         }
+    }
+
+    syncState(s: State): void {
+        s.block(this.data);
+        this.mode = s.int(this.mode, 31);
+        this.assignedToSub = s.flag(this.assignedToSub);
     }
 }

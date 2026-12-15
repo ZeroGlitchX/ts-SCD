@@ -1,16 +1,25 @@
 # ts-SCD · Sega CD / Mega-CD
 
-A TypeScript preservation project for the front-loading Sega CD and Genesis. This standalone repository starts from the completed [ts-GEN](https://github.com/ZeroGlitchX/ts-GEN) cartridge core. It builds and runs without a sibling checkout.
+A TypeScript preservation project for the Sega CD, Mega-CD and Genesis. This standalone repository starts from the completed [ts-GEN](https://github.com/ZeroGlitchX/ts-GEN) cartridge core. It builds and runs without a sibling checkout.
 
-**Sega CD disc boot.** US Model 1 firmware can now read Mode 1 ISO and BIN/CUE discs. Sonic CD (USA) and Silpheed (USA) reached the first stage in local testing. The CD audio tracks, PCM synthesis and persistent CD saves are still in development. Genesis cartridges remain playable.
+**Model 1 and Model 2 firmware support covers the US, Europe and Japan.** The console boots Mode 1 ISO and BIN/CUE sets with stereo CD music, speech and eight PCM voices alongside the Genesis sound chips. The [eight tested discs](docs/COMPATIBILITY.md#games) include Sonic CD and Snatcher (US), Samurai Shodown (Europe) and Cyborg 009 (Japan). [CD backup RAM and nine save slots](#save-and-load) can now survive a browser restart.
 
 [Implementation plan](docs/PLAN.md) · [Hardware and technical design](docs/TECHNICAL.md) · [Genesis core](docs/GENESIS-TECHNICAL.md) · [Cartridge test history](docs/GENESIS-PLAN.md)
 
-![ts-SCD in standby with a six-button Genesis above a front-loading CD unit](docs/console.png)
+![ts-SCD with a six-button console, front-loading drive and a CD floating over a neon skyline on the standby screen](docs/console.png)
 
-## Run locally
+## Play offline
 
-Use Node.js 22 and npm from this directory.
+[**Download ts-SCD.html**](https://github.com/ZeroGlitchX/ts-SCD/releases/latest/download/ts-SCD.html) and open it in a browser. The single file includes the emulator, artwork and font. No installation or server is required. Supply your own BIOS and games.
+
+- **Sega CD / Mega-CD** — Choose **BIOS** for your disc’s region, then **Load disc**. Select a Mode 1 ISO or the CUE and all its BIN tracks together. See [disc setup](#boot-the-sega-cd) for BIOS versions and audio options.
+- **Genesis / Mega Drive** — Choose **Load ROM** or drop a cartridge image onto the page. Cartridge play works without a CD BIOS.
+
+Keep the file in the same location and use the same browser profile to retain access to [your saves](#save-and-load).
+
+## Build from source
+
+The [release page](https://github.com/ZeroGlitchX/ts-SCD/releases/latest) includes ZIP and tar.gz source archives. With Node.js 22 and npm, run these commands in the extracted directory.
 
 ```sh
 npm ci
@@ -24,14 +33,32 @@ The standalone packager and diagnostics live in local `scripts/` and `tests/` di
 
 ## Boot the Sega CD
 
-1. Choose **BIOS** and select your raw 128 KiB US Model 1 firmware, version **1.00** or **1.10**.
+1. Choose **BIOS** and select a raw 128 KiB Model 1 or Model 2 image for your disc’s region. The console selects the video timing automatically.
 2. Choose **Load disc** or click the drawer beneath the console. Select a Mode 1 ISO, or select **the CUE and all its BIN tracks together**. Extract ZIP or 7z archives first. In browsers that support folder drops, you can drag the folder containing the sheet and tracks onto the page.
 3. Wait for **Press the START BUTTON** and press **Start** (Enter). For Sonic CD, press Start again at the title screen and confirm New Game.
 4. **Open/Close** ejects a disc. The eject icon beside the BIOS version exits the CD session and brings back **Load ROM**.
 
-You can also select a disc in standby and then choose the BIOS. With a disc loaded, **Reset** clears the screen and restarts the console with that disc still inserted. Press **Start** at the BIOS prompt to play again. If you eject during play, **Reset** returns to the BIOS with the tray empty. Loading a different disc also restarts the console. Both actions keep internal backup RAM until you exit the BIOS or reload the page. New sessions have empty, formatted RAM. Save states are still cartridge only. Hover over the media status for the firmware SHA-256 digest.
+| Region | Model 1 BIOS | Model 2 BIOS | Video |
+| --- | --- | --- | --- |
+| US Sega CD | 1.00, 1.10 | 2.00W, 2.11X | NTSC |
+| European Mega-CD | 1.00 | 2.00, 2.00W | PAL |
+| Japanese Mega-CD | 1.00g, 1.00l, 1.00o, 1.00p, 1.11 | 2.00c | NTSC |
 
-Without a disc, Start opens the BIOS player. Use the D-pad or arrows to move and A (Z) to operate Eject and Close. Reset from the opening screen lets the BIOS open the drawer.
+The loader reads the revision from the BIOS itself. A US file labeled `v2.00w` appears as **US Model 2 v2.00W**. The front-loading console artwork stays the same for both models.
+
+A recognized region mismatch keeps the current session intact. Load the matching BIOS and choose the disc again. In standby the selected disc stays ready while you change firmware. All 13 revisions reached the CD player. See the [gameplay checks](docs/COMPATIBILITY.md#regional-gameplay) for the specific Model 1 and Model 2 revisions tested with each regional disc.
+
+You can also select a disc in standby and then choose the BIOS. With a disc loaded, **Reset** clears the screen and restarts the console with that disc still inserted. Press **Start** at the BIOS prompt to play again. If you eject during play, **Reset** returns to the BIOS with the tray empty. Loading a different disc also restarts the console. Both actions keep internal backup RAM. Hover over the media status for the firmware SHA-256 digest.
+
+Without a disc, Start opens the BIOS player. On Model 1, use the D-pad or arrows to move and A (Z) to operate Eject and Close. Reset from the opening screen lets the Model 1 BIOS open the drawer. On Model 2, use **Open/Close** beneath the console to operate the lid.
+
+### Get the full soundtrack
+
+For the most accurate timing, load **the CUE and every BIN file** together. The game selects the music and dialogue automatically. The browser reads raw audio in small chunks as the game plays. **Volume** and **Mute** control the whole mix. You can mute and unmute without losing your place.
+
+A bare **ISO** holds only the data track. You can still hear effects or music generated from that data, but any separate CD audio will be missing. If you have a matching set of audio files, select them with the ISO. End their names with consecutive track numbers starting at `02`, for example `Track 02.wav` and `Track 03.wav`. Stereo 16-bit WAV at 44.1 kHz works directly. MP3, FLAC, Ogg and other WAV encodings depend on browser support.
+
+These separate tracks are decoded into memory at load time. Without a CUE sheet, the drive assumes a two-second gap before each audio track. Dialogue and transitions may drift. Use a raw BIN/CUE set if timing matters or if the browser runs low on memory. See the [audio checks](docs/TECHNICAL.md#audio-checks) for the games tested.
 
 ## Try the drive
 
@@ -55,7 +82,7 @@ To try the display without a game, run `npm run video` and load `dist/signal-poi
 
 ## Save and load
 
-Use **State** in the companion panel. Pick a slot and choose **Save** or **Load** during play or while paused. A check mark identifies occupied slots. Saving to an occupied slot replaces that state.
+For CDs and cartridges, use **State** in the companion panel. Pick a slot and choose **Save** or **Load** during play or while paused. A check mark identifies occupied slots. Saving to an occupied slot replaces that state.
 
 | Shortcut | Action |
 | --- | --- |
@@ -63,9 +90,13 @@ Use **State** in the companion panel. Pick a slot and choose **Save** or **Load*
 | 1–9 | Load that numbered slot |
 | F5 / F8 | Quick save / quick load |
 
-The quick state lasts until you eject the cartridge, switch games or reload the page. Numbered slots are saved in IndexedDB. In-game saves for supported SRAM and EEPROM cartridges such as Sonic 3 and NBA Jam use separate browser storage. Loading an older state keeps the current cartridge memory.
+**To resume a CD after closing the app**, reopen the same page, select the same BIOS and disc set, then load a numbered slot. The first save or load after mounting a disc reads its audio tracks to verify the soundtrack. Wait for the confirmation before closing the page. The empty CD player has its own slots. Quick saves last only until you change media, exit the console or reload.
 
-Keep the same browser profile and page location. Storage belongs to the browser and stays outside the HTML file. Moving the file or clearing site data can make saves unavailable. A storage warning means the current save may only last in this tab. Renaming a ROM is fine. Identical raw and interleaved cartridges share saves. Snapshots require the same game, save format, region and audio sample rate.
+**In-game saves** use the console’s automatic 8 KiB backup RAM. Each model and region has its own bank with 125 free blocks when new. All discs and BIOS revisions on that model and region share it. Formatting internal memory in the BIOS clears saves for that entire bank. An external RAM cartridge is unsupported. Genesis SRAM and EEPROM saves stay separate. Loading an older state keeps the current in-game saves.
+
+Numbered slots use IndexedDB. Backup RAM and cartridge saves use local storage. Keep the same browser profile and page location. Moving the HTML file or clearing browser data can make saves unavailable. If you see a storage warning, progress may last only in that tab.
+
+Snapshots require matching hardware, save format, region and audio sample rate. Disc states also check the firmware digest, data, track layout and audio. Filenames can change if the CUE still points to the correct files. Identical raw and interleaved cartridges share saves.
 
 ## Run the diagnostics
 
@@ -85,7 +116,7 @@ npm run sub
 
 These diagnostics generate their own programs. No game files or BIOS are required.
 
-**`npm run sub`** runs two generated 68000 programs. They exchange a checksum and swap Word RAM banks four times. Three different time slices must give the same result. With your own firmware, `npm run sub -- "bios/example.bin"` also boots the player, operates the tray and prints [frame hashes](docs/TECHNICAL.md#live-firmware-checks).
+**`npm run sub`** runs two generated 68000 programs. They exchange a checksum and swap Word RAM banks four times. Three different time slices must give the same result. With your own firmware, `npm run sub -- "bios/example.bin"` also boots the player, operates the tray or lid and prints [frame hashes](docs/TECHNICAL.md#live-firmware-checks).
 
 **`npm run bios`** holds the sub CPU for the earlier upload diagnostic. It generates a small boot program. It writes distinct words to all four program RAM banks and waits for the sub CPU. To trace your local BIOS instead, use `npm run bios -- "bios/example.bin"`. The command prints reset transfers, initial instructions, gate writes, bank totals and the first sustained register poll.
 

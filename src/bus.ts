@@ -58,7 +58,7 @@ export class MainBus {
         this.memory = memory;
         this.trace = trace;
         this.io = new IO(timing, expansionPresent);
-        this.audio = new Mixer(sampleRate, timing);
+        this.audio = new Mixer(sampleRate, timing, memory.mixAudio?.bind(memory));
         this.arbiter = new Arbiter(transferTrace);
         this.vdp = new Vdp({
             trace: videoTrace, irq, zIRQ: on => this.sound.cpu.setIRQ(on),

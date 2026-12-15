@@ -1,5 +1,7 @@
 /** Models Sega CD gate-array registers, the sub timer, interrupt arbitration and the CD transport. */
+import type { State } from "../state.js";
 import type { Disc } from "./disc.js";
+import { SUB_HZ } from "./audio.js";
 import { Cdd } from "./cdd.js";
 import { Cdc } from "./cdc.js";
 import { StampEngine } from "./stamp.js";
@@ -9,7 +11,8 @@ import { WordRam } from "./wordRam.js";
 export type Width = 8 | 16;
 export interface CdEvent {
     clock: number;
-    event: "request" | "grant" | "release" | "reset" | "mode" | "stall" | "resume" | "irq" | "ack" | "command" | "tray" | "mail" | "sector" | "dma";
+    event: "request" | "grant" | "release" | "reset" | "mode" | "stall" | "resume" | "irq" | "ack" | "command" | "tray" | "mail" | "sector" | "dma" |
+        "stamp-start" | "stamp-end";
     side: "main" | "sub";
     address: number;
     value: number;
@@ -23,7 +26,7 @@ export function store(view: DataView, address: number, width: Width, value: numb
     else view.setUint16(address, value);
 }
 
-export const SUB_HZ = 12_500_000;
+export { SUB_HZ };
 export class Gate {
     readonly program = new DataView(new ArrayBuffer(0x80000));
     readonly words = new WordRam();
@@ -31,10 +34,7 @@ export class Gate {
     private readonly stamp = new StampEngine(this.words, this.regs);
     readonly pcm = new Pcm();
     private readonly decoder = new Cdc(this.regs, () => { if (this.mask & 32) this.raise(5); });
-    private readonly drive = new Cdd(this.regs, () => {
-        this.decoder.reset();
-        this.pending &= ~32;
-    });
+    private readonly drive: Cdd;
     private pending = 0;
     private watch = 0;
     private timer = Infinity;
@@ -48,7 +48,11 @@ export class Gate {
     hint = 0xffff;
     needReset = true;
 
-    constructor(private readonly trace?: (event: CdEvent) => void) {
+    constructor(private readonly trace?: (event: CdEvent) => void, motorizedTray = true) {
+        this.drive = new Cdd(this.regs, () => {
+            this.decoder.reset();
+            this.pending &= ~32;
+        }, motorizedTray);
         this.resetDevices();
     }
 
@@ -57,7 +61,20 @@ export class Gate {
     get media() { return this.drive.media; }
     get trayOpen() { return this.drive.trayOpen; }
     get reading() { return this.drive.reading; }
-    insert(disc: Disc) { this.drive.insert(disc); }
+    insert(disc: Disc) {
+        this.drive.syncAudio(this.clock);
+        this.drive.insert(disc);
+    }
+
+    audioReady() { return this.drive.audioReady(); }
+
+    mixAudio(out: Float32Array, first: number, rate: number) {
+        this.pcm.sync(this.clock);
+        this.drive.syncAudio(this.clock);
+        this.pcm.output.mix(out, first, rate, 0.75);
+        this.drive.audio.output.mix(out, first, rate, 0.5);
+    }
+
     get mask() { return this.regs.getUint8(0x33); }
     get irq() { return 31 - Math.clz32((this.pending & this.mask) | 1); }
     get nextEvent() { return Math.min(this.decoder.deadline, this.grantAt, this.stamp.deadline, this.timer, Math.ceil(this.driveFrame * SUB_HZ / 75)); }
@@ -98,13 +115,17 @@ export class Gate {
                 this.log("grant", "main", 0xa12001, 3);
             }
             if (this.clock === this.decoder.deadline) this.decoder.advance(this.writeDma);
-            if (this.clock === this.stamp.deadline && this.stamp.advance() && (this.mask & 2)) this.raise(1);
+            if (this.clock === this.stamp.deadline && this.stamp.advance()) {
+                this.log("stamp-end", "sub", 0xff8058, this.regs.getUint16(0x58));
+                if (this.mask & 2) this.raise(1);
+            }
             if (this.clock === this.timer) {
                 this.timer += this.period;
                 if (this.mask & 8) this.raise(3);
             }
             if (this.clock * 75 >= this.driveFrame * SUB_HZ) {
                 this.driveFrame++;
+                this.drive.syncAudio(this.clock);
                 this.drive.tick(this.receive);
                 if (this.regs.getUint8(0x37) & 4) this.raise(4);
             }
@@ -134,6 +155,7 @@ export class Gate {
 
     setTray(open: boolean) {
         if (this.trayOpen !== open) this.log("tray", "sub", 0xff8038, open ? 1 : 0);
+        this.drive.syncAudio(this.clock);
         this.drive.setTray(open);
     }
 
@@ -214,6 +236,17 @@ export class Gate {
             if (offset === 0 && (high & 1) && (this.mask & 4)) this.raise(2);
             return;
         }
+        // The graphics parameter ports are word-wide. A byte drives both
+        // lanes, including the write that starts a trace-vector operation.
+        if (index >= 0x5a && index <= 0x66) {
+            const word = width === 16 ? value : (value & 255) * 0x101;
+            this.regs.setUint16(index, word);
+            if (index === 0x66) {
+                this.stamp.start(word, this.clock);
+                this.log("stamp-start", "sub", 0xff8066, word);
+            }
+            return;
+        }
         switch (index) {
             case 0:
                 if (!offset) this.regs.setUint8(0, high);
@@ -237,6 +270,12 @@ export class Gate {
                 }
                 break;
             case 0x32: if (low) this.regs.setUint8(0x33, value & 0x7e); break;
+            case 0x34:
+                if (width === 16) {
+                    this.drive.syncAudio(this.clock);
+                    this.drive.audio.fade(value);
+                }
+                break;
             case 0x36: if (low) this.regs.setUint8(0x37, value & 4); break;
             case 0x4a:
                 if (low) {
@@ -244,15 +283,41 @@ export class Gate {
                     const code = this.regs.getUint8(0x42) & 15;
                     this.log("command", "sub", 0xff8042, code);
                     const open = this.trayOpen;
+                    this.drive.syncAudio(this.clock);
                     this.drive.command(code);
                     if (open !== this.trayOpen) this.log("tray", "sub", 0xff8038, this.trayOpen ? 1 : 0);
                 }
                 break;
             case 0x58: if (low) this.regs.setUint8(0x59, value & 7); break;
-            case 0x66: if (width === 16) this.stamp.start(value, this.clock); break;
             case 0x4c: this.regs.setUint8(0x4d, value); break;
             default:
                 if (offset < 0x38 || offset >= 0x42) store(this.regs, offset, width, value);
+        }
+    }
+
+    syncState(s: State): void {
+        s.block(this.program);
+        s.block(this.regs);
+        this.clock = s.int(this.clock);
+        this.pending = s.int(this.pending, 0x7f);
+        this.watch = s.int(this.watch, Math.floor(this.clock / 384));
+        this.timer = s.deadline(this.timer);
+        this.period = s.int(this.period, 256 * 384);
+        this.driveFrame = s.int(this.driveFrame);
+        this.control = s.choice(this.control, [1, 2, 3]);
+        this.grantAt = s.deadline(this.grantAt);
+        this.protection = s.int(this.protection, 255);
+        this.bank = s.int(this.bank, 3);
+        this.hint = s.int(this.hint, 65535);
+        this.needReset = s.flag(this.needReset);
+        this.words.syncState(s);
+        this.decoder.syncState(s);
+        this.stamp.syncState(s);
+        this.pcm.syncState(s, this.clock);
+        this.drive.syncState(s, this.clock);
+        if (this.nextEvent <= this.clock || (this.timer !== Infinity && !this.period) ||
+            this.driveFrame !== Math.floor(this.clock * 75 / SUB_HZ) + 1) {
+            throw new Error("Invalid CD scheduler state");
         }
     }
 }

@@ -1,4 +1,5 @@
 /** Decodes Mode 1 sectors into CDC buffer RAM and clocks host or DMA transfers out of it. */
+import type { State } from "../state.js";
 const DECODE = 0x20, COMPLETE = 0x40, TRANSFER = 0x0a;
 const bcd = (value: number) => (Math.floor(value / 10) << 4) | value % 10;
 type Write = (destination: number, address: number, word: number) => boolean;
@@ -179,5 +180,25 @@ export class Cdc {
         }
         if (bytes) this.regs.setUint16(10, unit + Math.floor(bytes / unitBytes));
         this.deadline = this.active ? this.deadline + 128 : Infinity;
+    }
+
+    syncState(s: State): void {
+        s.block(this.ring);
+        s.block(this.header);
+        this.flags = s.int(this.flags, 255);
+        this.enable = s.int(this.enable, 255);
+        this.ctrl = s.int(this.ctrl, 255);
+        this.format = s.int(this.format, 255);
+        this.invalid = s.int(this.invalid, 128);
+        this.count = s.int(this.count, 65535);
+        this.source = s.int(this.source, 65535);
+        this.block = s.int(this.block, 65535);
+        this.writeAddress = s.int(this.writeAddress, 65535);
+        this.active = s.flag(this.active);
+        this.irq = s.flag(this.irq);
+        this.deadline = s.deadline(this.deadline);
+        if (this.deadline !== Infinity && (!this.active || ![4, 5, 7].includes(this.mode))) {
+            throw new Error("Invalid CDC transfer");
+        }
     }
 }

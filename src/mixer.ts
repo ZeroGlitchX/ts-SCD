@@ -1,4 +1,4 @@
-/** Resamples FM and PSG output into a bounded stereo queue on the Genesis master clock. */
+/** Mixes FM, PSG and optional expansion audio on the Genesis master clock. */
 import type { State } from "./state.js";
 import { NTSC, type Timing } from "./region.js";
 import { PSG } from "./psg.js";
@@ -22,7 +22,8 @@ export class Mixer {
     psgWrites = 0;
     dacWrites = 0;
 
-    constructor(readonly sampleRate = 48000, private readonly timing: Timing = NTSC) {
+    constructor(readonly sampleRate = 48000, private readonly timing: Timing = NTSC,
+        private readonly mixExpansion?: (samples: Float32Array, first: number, rate: number) => void) {
         if (!Number.isInteger(sampleRate) || sampleRate < 8000 || sampleRate > 384000) {
             throw new RangeError("Invalid audio sample rate");
         }
@@ -84,6 +85,11 @@ export class Mixer {
     /** Oldest first, interleaved L/R. If the host falls behind, retain the latest second. */
     drain(): Float32Array {
         const out = this.pending();
+        if (this.mixExpansion && out.length) {
+            // Both processors have finished this slice. FM writes can arrive earlier.
+            this.mixExpansion(out, this.frames - out.length / 2, this.sampleRate);
+            for (let i = 0; i < out.length; i++) out[i] = Math.max(-1, Math.min(1, out[i]));
+        }
         this.count = 0;
         return out;
     }

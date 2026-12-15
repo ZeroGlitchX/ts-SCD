@@ -45,8 +45,9 @@ export class IO {
     }
 
     read(reg: number, tick = 0): number {
-        // Export hardware, revision 0. The expansion detect line is active low.
-        if (!reg) return 0x80 | (this.timing.standard === "PAL" ? 0x40 : 0) | (this.expansionPresent ? 0 : 0x20);
+        // Bit 7 selects export hardware. The expansion detect line is active low.
+        if (!reg) return (this.timing.territory === "JP" ? 0 : 0x80) |
+            (this.timing.standard === "PAL" ? 0x40 : 0) | (this.expansionPresent ? 0 : 0x20);
         if (reg >= 7) return this.serial[reg - 7];
         if (reg >= 4) return this.direction[reg - 4];
         const index = reg - 1;

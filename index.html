@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="theme-color" content="#e7e8eb">
     <title>ts-SCD · Sega CD / Mega-CD</title>
-    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect x='1' y='1' width='30' height='30' rx='5' fill='%23212328'/%3E%3Cpath fill='%231963ce' d='M5 5h22v14H5z'/%3E%3Cpath fill='%23ff3845' d='M7 15L25 7l-7 10-4-4z'/%3E%3Cpath stroke='white' stroke-width='2' d='M5 25h8m-4-4v8m10-3h2m1-1h2m1-1h2'/%3E%3C/svg%3E">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%230b1548'/%3E%3Ccircle cx='16' cy='16' r='13' fill='%239981fa' stroke='%23ecf5ff'/%3E%3Cpath fill='%2347ecff' d='M16 16 3 15a13 13 0 0 1 4-8zM16 16l13 1a13 13 0 0 1-4 8z'/%3E%3Cpath fill='%23ff76cb' d='M16 16 8 26a13 13 0 0 1-4-5zM16 16l8-10a13 13 0 0 1 4 5z'/%3E%3Ccircle cx='16' cy='16' r='4' fill='%230b1548' stroke='%23fff' stroke-width='2'/%3E%3Cpath fill='white' d='m24 1 1 5 5 1-5 1-1 5-1-5-5-1 5-1z'/%3E%3C/svg%3E">
     <link rel="stylesheet" href="styles.css">
     <script defer src="dist/app.js"></script>
 </head>
@@ -21,7 +21,7 @@
 
             <div class="bezel">
                 <div class="screen" data-display="pixel" tabindex="-1" role="group" aria-label="Console display">
-                    <img src="assets/standby.png" width="320" height="224" alt="Pixel art of a red starfighter climbing above the blue curve of a planet at sunrise" draggable="false">
+                    <img src="assets/standby.png" width="320" height="224" alt="Pixel art of an iridescent CD floating above a waterfront skyline at dusk" draggable="false">
                     <span id="state-status" role="status"></span>
                     <canvas width="320" height="224" aria-label="Genesis video output" hidden></canvas>
                     <button id="open-screen" aria-label="Choose disc files">
@@ -156,7 +156,7 @@
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12A5.5 5.5 0 0 1 12 6.5M17.5 12a5.5 5.5 0 0 1-5.5 5.5"/></svg>
                     Load disc
                 </button>
-                <button id="load-bios" title="Boot a US Model 1 BIOS (128 KiB)">
+                <button id="load-bios" title="Boot a US, European or Japanese Model 1 or Model 2 BIOS (128 KiB)">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/><path class="check" d="m8 12 3 3 5-6"/></svg>
                     BIOS
                 </button>

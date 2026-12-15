@@ -1,4 +1,5 @@
 /** Maps the CD boot ROM and the main CPU windows into the expansion hardware. */
+import type { State } from "../state.js";
 import type { Instruction } from "../m68k.js";
 import type { Disc } from "./disc.js";
 import type { BootMemory, ReadMaster, WriteMaster } from "../memory.js";
@@ -13,16 +14,26 @@ export class CdBootMemory implements BootMemory {
     private readonly gate: Gate;
     readonly sub: SubBus;
 
-    constructor(rom: Uint8Array, timing: Timing = NTSC, trace?: (event: CdEvent) => void,
-        private readonly holdSub = false, subTrace?: (event: Instruction) => void) {
-        this.gate = new Gate(trace);
+    constructor(rom: Uint8Array, readonly timing: Timing = NTSC, trace?: (event: CdEvent) => void,
+        private readonly holdSub = false, subTrace?: (event: Instruction) => void, readonly model: 1 | 2 = 1) {
+        this.gate = new Gate(trace, model === 1);
         this.sub = new SubBus(this.gate, timing.masterHz, subTrace);
         this.rom = new DataView(rom.buffer, rom.byteOffset, rom.byteLength);
     }
 
     delayDMA(address: number) { return address >= 0x200000 && address < 0x400000; }
     sync(tick: number) { if (!this.holdSub) this.sub.sync(tick); }
-    insert(disc: Disc) { this.gate.insert(disc); }
+    audioReady() { return this.gate.audioReady(); }
+    mixAudio(samples: Float32Array, first: number, rate: number) {
+        this.gate.mixAudio(samples, first, rate);
+    }
+    insert(disc: Disc) {
+        const region = disc.header.region;
+        if (region && region !== this.timing.territory) {
+            throw new Error(`Disc region ${region} does not match the ${this.timing.territory} BIOS. Load a matching BIOS.`);
+        }
+        this.gate.insert(disc);
+    }
     get reading() { return this.gate.reading; }
     get media() { return this.gate.media; }
     get trayOpen() { return this.gate.trayOpen; }
@@ -72,5 +83,10 @@ export class CdBootMemory implements BootMemory {
             g.write(address & 0x3f, width, value, false, this.sub.boundary);
         } else return false;
         return true;
+    }
+
+    syncState(s: State): void {
+        this.gate.syncState(s);
+        this.sub.syncState(s);
     }
 }

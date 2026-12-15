@@ -8,16 +8,23 @@ import { editing, errorMessage, find } from "./dom.js";
 import { controls, type padLayout } from "./gamepads.js";
 import type { Button, Pad } from "./io.js";
 import type { Disc } from "./cd/disc.js";
-import { bootBios } from "./cd/boot.js";
+import { SegaCD } from "./cd/boot.js";
+import type { Battery } from "./storage.js";
 import { checkBiosSize } from "./cd/bios.js";
 import { Genesis } from "./genesis.js";
 
-type CdSession = ReturnType<typeof bootBios> & {
-    kind: "cd";
-    bytes: ArrayBuffer;
-    pad: ReturnType<typeof padLayout>;
-    bootedWithDisc: boolean;
-};
+class CdSession extends SegaCD {
+    readonly kind = "cd";
+    readonly pad: ReturnType<typeof padLayout>;
+    readonly battery: Battery;
+
+    constructor(readonly bytes: ArrayBuffer, image?: Disc) {
+        super(bytes, { sampleRate: host.sampleRate }, image);
+        this.pad = controllers.forCartridge();
+        this.machine.bus.io.setSixButton(1, this.pad.buttons === "6");
+        this.battery = progress.prepare(this);
+    }
+}
 type CartridgeSession = { kind: "cartridge"; machine: Genesis; bytes: ArrayBuffer };
 let session: CdSession | CartridgeSession | undefined;
 function currentCD() {
@@ -78,7 +85,8 @@ const host = createBrowserHost(display, cause => {
     report(errorMessage(cause));
 });
 let selection = 0;
-const drive = setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen });
+const drive = setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen,
+    mediaChanged: () => progress.mediaChanged() });
 
 function focusScreen() {
     if (document.body.dataset.state === "running") screen.focus({ preventScroll: true });
@@ -150,7 +158,8 @@ function showScreen(state: "idle" | "running" | "paused" | "fault") {
     if (paused) progress.flush();
     if (state === "running" && session) {
         focusScreen();
-        host.play(session.machine, cd ? drive.syncTray : undefined);
+        if (cd) host.play(cd.machine, drive.syncTray, () => cd.memory.audioReady());
+        else host.play(session.machine);
     }
 }
 
@@ -168,21 +177,9 @@ function start(candidate: Genesis, bytes: ArrayBuffer) {
     showScreen("running");
 }
 
-// Rebuild both processors and the video hardware together. Disc data is
-// immutable and can be shared, while only backup RAM survives a restart.
-function createBios(bytes: ArrayBuffer, image?: Disc): CdSession {
-    const cd = currentCD();
-    const candidate = bootBios(bytes, { sampleRate: host.sampleRate });
-    const pad = controllers.forCartridge();
-    candidate.machine.bus.io.setSixButton(1, pad.buttons === "6");
-    if (cd) candidate.memory.sub.backup.set(cd.memory.sub.backup);
-    if (image) candidate.memory.insert(image);
-    return { kind: "cd", ...candidate, bytes, pad, bootedWithDisc: !!image };
-}
-
 // Keep the current machine live until a new selection draws a frame.
 async function prepareBios(bytes: ArrayBuffer, image: Disc | undefined, current: () => boolean) {
-    const candidate = createBios(bytes, image);
+    const candidate = new CdSession(bytes, image);
     const core = candidate.machine;
     for (let frame = 0; frame < 240; frame++) {
         const picture = core.runFrame();
@@ -200,12 +197,18 @@ async function prepareBios(bytes: ArrayBuffer, image: Disc | undefined, current:
 }
 
 function startBios(cd: CdSession, restart = false) {
-    if (backgroundCD && backgroundCD === currentCD()) backgroundCD = cd;
+    const previous = currentCD();
+    if (!restart && previous) {
+        // The outgoing game kept running during the asynchronous BIOS check.
+        progress.flush();
+        if (previous.batteryKey === cd.batteryKey) cd.memory.sub.backup.set(previous.memory.sub.backup);
+    }
+    if (backgroundCD && backgroundCD === previous) backgroundCD = cd;
     session = cd;
-    progress.attach();
+    progress.attach(cd.battery);
     controllers.applyLayout(cd.pad);
-    find("#info-title").textContent = `US BIOS v${cd.info.version}`;
-    find("#metadata").title = "Model 1 · SHA-256 " + cd.info.sha256;
+    find("#info-title").textContent = `${cd.info.region} Model ${cd.info.model} v${cd.info.version}`;
+    find("#metadata").title = `Model ${cd.info.model} BIOS · ${cd.info.standard} · SHA-256 ${cd.info.sha256}`;
     if (cd.machine.vdp.frame) host.draw(cd.machine.vdp.frame);
     else host.clear();
     showScreen(!restart && document.body.dataset.state === "paused" ? "paused" : "running");
@@ -320,7 +323,7 @@ reset.addEventListener("click", () => {
         const cd = currentCD();
         if (cd?.bootedWithDisc) {
             // Eject removes the disc but leaves the game's graphics in video RAM.
-            const next = createBios(cd.bytes, cd.memory.media);
+            const next = new CdSession(cd.bytes, cd.memory.media);
             if (cd.memory.trayOpen) next.memory.setTray(true);
             startBios(next, true);
         } else if (cd) {
@@ -447,9 +450,12 @@ window.addEventListener("blur", () => {
 });
 const progress = setupProgress({
     configuring,
-    restored: candidate => {
-        candidate.bus.io.setSixButton(1, sixButtons());
-        host.draw(candidate.vdp.frame);
+    restored: () => {
+        cancelPending();
+        const machine = session!.machine;
+        machine.bus.io.setSixButton(1, sixButtons());
+        if (machine.vdp.frame) host.draw(machine.vdp.frame);
+        else host.clear();
         showScreen(document.body.dataset.state === "paused" ? "paused" : "running");
     }
 });
