@@ -20,6 +20,7 @@ export interface BootMemory {
     read(address: number, width: 8 | 16, master: ReadMaster, tick: number, kind: ReadKind): number | undefined;
     write(address: number, width: 8 | 16, value: number, master: WriteMaster, tick: number): boolean;
     sync?(tick: number): void;
+    mixAudio?(samples: Float32Array, firstFrame: number, sampleRate: number): void;
     delayDMA?(address: number): boolean;
     reset?(): void;
     syncState?(state: State): void;

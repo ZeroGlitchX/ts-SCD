@@ -1,7 +1,8 @@
-/** Selects NTSC or PAL clock and scanline timing from the cartridge header or a caller override. */
-export const NTSC = Object.freeze({ standard: "NTSC", masterHz: 53_693_175, lines: 262 } as const);
-export const PAL = Object.freeze({ standard: "PAL", masterHz: 53_203_424, lines: 313 } as const);
-export type Timing = typeof NTSC | typeof PAL;
+/** Defines hardware clocks and territory pins, with automatic cartridge timing selection. */
+export const NTSC = Object.freeze({ standard: "NTSC", masterHz: 53_693_175, lines: 262, territory: "US" } as const);
+export const PAL = Object.freeze({ standard: "PAL", masterHz: 53_203_424, lines: 313, territory: "EU" } as const);
+export const NTSC_J = Object.freeze({ ...NTSC, territory: "JP" } as const);
+export type Timing = typeof NTSC | typeof NTSC_J | typeof PAL;
 export type Region = "auto" | "ntsc" | "pal";
 
 /** Export hardware. Keep the NTSC default for US-compatible or unknown headers. */

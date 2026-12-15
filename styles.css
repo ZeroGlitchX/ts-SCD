@@ -590,6 +590,10 @@ h1 em { color: var(--accent); font-style: normal; }
     overflow: hidden;
     text-overflow: ellipsis;
 }
+.disc:not([hidden]) ~ .media-text strong {
+    font-size: clamp(13px, 11cqw, 18px);
+    white-space: normal;
+}
 .media-text > span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 4px; font-size: 14px; color: var(--muted); }
 @container (max-width: 150px) {
     .rom-size { display: none; }

@@ -1,4 +1,5 @@
 /** Connects the expansion 68000 to its local memory, clock, interrupts and shared Word RAM bus. */
+import type { State } from "../state.js";
 import { hex } from "../bus.js";
 import { M68k, type CpuBus, type Instruction } from "../m68k.js";
 import { Gate, load, store, SUB_HZ, type Width } from "./gate.js";
@@ -146,5 +147,19 @@ export class SubBus implements CpuBus {
             g.write(offset, width, value, true);
         }
         return 0;
+    }
+
+    syncState(s: State): void {
+        this.cpu.syncState(s);
+        s.block(this.backup);
+        this.last = s.int(this.last);
+        this.fraction = s.int(this.fraction, this.masterHz - 1);
+        this.ready = s.int(this.ready);
+        this.blocked = s.int(this.blocked, 0xffffff);
+        // A stalled instruction retries from the saved CPU boundary. Keep the
+        // earlier bus reads so it cannot acknowledge the same device twice.
+        const count = s.int(this.previous.length, 128);
+        for (let i = 0; i < count; i++) this.previous[i] = s.int(this.previous[i] ?? 0, 65535);
+        if (s.loading && this.blocked) this.checkpoint.copyRegisters(this.cpu);
     }
 }

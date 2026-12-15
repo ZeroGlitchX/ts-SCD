@@ -1,16 +1,7 @@
-/** Validates Mode 1 disc layouts and exposes the data track as read-only, 2 KiB sectors. */
-interface LocalFile {
-    readonly name: string;
-    readonly size: number;
-    text(): Promise<string>;
-    slice(from: number, to: number): { arrayBuffer(): Promise<ArrayBuffer> };
-}
+/** Validates Mode 1 disc layouts and loads the data and audio extents used by the drive. */
+import { Hash, hash } from "fast-sha256";
+import { AUDIO_BYTES, AudioTracks, numberedAudio, readCompanion, type DecodeAudio, type LocalFile, type Track } from "./tracks.js";
 
-interface Track {
-    readonly start: number;
-    readonly end: number;
-    readonly data: boolean;
-}
 interface CueTrack {
     file: LocalFile;
     stride: number;
@@ -88,10 +79,34 @@ function checkHeader(bytes: Uint8Array, length: number) {
         if (offset + size > length) throw new Error("Sega CD program extends beyond the data track.");
         return { offset, size, destination: view.getUint32(at + 8), entry: view.getUint32(at + 12) };
     }
-    return { initial: program(0x30), sub: program(0x40) };
+    // The boot program identifies the disc territory more reliably than the
+    // text at $1F0 (even the US Snatcher disc says J). Leave unknowns to firmware.
+    const marker = bytes[0x20b];
+    const region = marker === 0x7a ? "US" : marker === 0x64 ? "EU" : marker === 0xa1 ? "JP" : undefined;
+    return { initial: program(0x30), sub: program(0x40), region } as const;
 }
 
-export async function readDisc(files: readonly LocalFile[]) {
+// The browser can hash bounded blocks off the UI thread. Headless runs use
+// the same SHA-256 construction without depending on Web Crypto or the DOM.
+type Digest = (block: Uint8Array) => Promise<Uint8Array>;
+const hex = (digest: Hash) => Array.from(digest.digest(), b => b.toString(16).padStart(2, "0")).join("");
+
+async function identify(bytes: Uint8Array, layout: string, digest: Digest) {
+    const h = new Hash().update(Uint8Array.from(layout, c => c.charCodeAt(0)));
+    const step = 2 ** 20;
+    for (let i = 0; i < bytes.length; i += step) h.update(await digest(bytes.subarray(i, i + step)));
+    return hex(h);
+}
+
+async function identifyAudio(audio: AudioTracks, digest: Digest) {
+    const h = new Hash();
+    for await (const bytes of audio.blocks()) h.update(await digest(bytes));
+    return hex(h);
+}
+
+export async function readDisc(files: readonly LocalFile[], options: {
+    stream?: boolean; decode?: DecodeAudio; digest?: Digest;
+} = {}) {
     const sheets = files.filter(file => /\.cue$/i.test(file.name));
     const images = files.filter(file => /\.iso$/i.test(file.name));
     if (files.some(file => /\.chd$/i.test(file.name))) throw new Error("CHD is preview only. Load a Mode 1 ISO or a CUE with its BIN tracks.");
@@ -104,7 +119,7 @@ export async function readDisc(files: readonly LocalFile[]) {
     const { file, stride, one } = items[0];
     const start = one! * stride;
     const raw = stride === 2352;
-    // Read only the data extent. Never load the audio files just to build the TOC.
+    // Validate the system header before reading any soundtrack files.
     const bytes = new Uint8Array(await file.slice(start, start + tracks[0].end * stride).arrayBuffer());
     if (bytes.length !== tracks[0].end * stride) throw new Error("Incomplete data track.");
     function sector(lba: number) {
@@ -114,7 +129,39 @@ export async function readDisc(files: readonly LocalFile[]) {
         return bytes.subarray(offset, offset + 2048);
     }
     const header = checkHeader(sector(0)!, tracks[0].end * 2048);
-    return { tracks, header, sector, end: tracks[tracks.length - 1].end };
+    const audio = new AudioTracks();
+    // Retain the raw 16-bit samples in their original format. A stored INDEX 00
+    // has real sectors, while a synthetic PREGAP consumes no file bytes.
+    for (let i = 1; i < items.length; i++) {
+        const item = items[i], track = tracks[i];
+        const from = item.zero ?? item.one!;
+        const first = track.start - (item.one! - from);
+        await audio.raw(item.file, from * AUDIO_BYTES, first, track.end, !!options.stream);
+    }
+    if (!sheet) {
+        for (const file of numberedAudio(files)) {
+            const start = tracks[tracks.length - 1].end + 150;
+            const end = audio.add(start, await readCompanion(file, options.decode));
+            tracks.push({ start, end, data: false });
+        }
+    }
+    // The slot namespace includes data, TOC and stored pregaps, independent of filenames.
+    // Only the first save or restore reads the entire soundtrack. Retry failed reads.
+    const digest = options.digest ?? (async block => hash(block));
+    const table = tracks.map(({ start, end }, i) => {
+        const item = items[i];
+        const stored = item?.zero === undefined ? 0 : item.one! - item.zero;
+        return [start, end, stored];
+    });
+    const id = await identify(bytes, JSON.stringify([stride, table]), digest);
+    let sound: Promise<string> | undefined;
+    function audioId() {
+        return sound ??= identifyAudio(audio, digest).catch(error => {
+            sound = undefined;
+            throw error;
+        });
+    }
+    return { tracks, header, sector, audio, end: tracks[tracks.length - 1].end, id, audioId };
 }
 
 export type Disc = Awaited<ReturnType<typeof readDisc>>;

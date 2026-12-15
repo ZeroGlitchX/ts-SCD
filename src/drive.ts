@@ -1,6 +1,7 @@
 // Keep local previews in standby and mount validated data tracks in a running CD session.
 import { isDiscDrop, previewDisc } from "./cd/preview.js";
 import { readDisc, type Disc } from "./cd/disc.js";
+import { CD_HZ } from "./cd/audio.js";
 import type { CdBootMemory } from "./cd/bootMemory.js";
 import { errorMessage, find } from "./dom.js";
 
@@ -11,6 +12,27 @@ interface DriveHost {
     selectBios(file: File): Promise<void>;
     bootDisc(image: Disc, current: () => boolean): Promise<void>;
     focusScreen(): void;
+    mediaChanged(): void;
+}
+
+// Convert optional ISO companions once at mount time. Game playback uses
+// the same integer, disc-clocked samples as BINARY audio tracks.
+async function decodeTrack(bytes: ArrayBuffer, name: string) {
+    try {
+        const context = new OfflineAudioContext(2, 1, CD_HZ);
+        const decoded = await context.decodeAudioData(bytes);
+        const left = decoded.getChannelData(0);
+        const right = decoded.numberOfChannels > 1 ? decoded.getChannelData(1) : left;
+        const pcm = new DataView(new ArrayBuffer(decoded.length * 4));
+        const sample = (value: number) => Math.max(-32768, Math.min(32767, Math.round(value * 32768)));
+        for (let i = 0; i < decoded.length; i++) {
+            pcm.setInt16(i * 4, sample(left[i]), true);
+            pcm.setInt16(i * 4 + 2, sample(right[i]), true);
+        }
+        return pcm;
+    } catch {
+        throw new Error("Cannot decode " + name + ". Try 16-bit stereo WAV at 44.1 kHz.");
+    }
 }
 
 // Chromium offers a handle during the drop event, in addition to the legacy entry.
@@ -18,7 +40,14 @@ interface DropItem extends DataTransferItem {
     getAsFileSystemHandle?(): Promise<FileSystemDirectoryHandle | FileSystemFileHandle | null>;
 }
 
-export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen }: DriveHost) {
+function mount(files: File[]) {
+    const digest = globalThis.crypto?.subtle
+        ? async (block: Uint8Array) => new Uint8Array(await crypto.subtle.digest("SHA-256", block as Uint8Array<ArrayBuffer>))
+        : undefined;
+    return readDisc(files, { stream: true, decode: decodeTrack, digest });
+}
+
+export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen, mediaChanged }: DriveHost) {
     const drive = find(".drive");
     const toggle = find<HTMLButtonElement>("#tray-toggle");
     const tray = find<HTMLButtonElement>("#tray");
@@ -122,11 +151,17 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         if (!force && hardware.trayOpen === drive.hasAttribute("data-open")) return;
         const open = hardware.trayOpen;
         drive.toggleAttribute("data-open", open);
-        if (open) mountedTitle = undefined;
-        toggle.title = open ? "Close tray" : mountedTitle ? "Eject disc" : "Open tray";
+        if (open) {
+            mountedTitle = undefined;
+            mediaChanged();
+        }
+        const hasLid = hardware.model === 2;
+        const door = hasLid ? "lid" : "tray";
+        toggle.title = open ? "Close " + door : mountedTitle ? "Eject disc" : "Open " + door;
         toggle.setAttribute("aria-label", toggle.title);
-        const status = load.hasAttribute("aria-busy") ? "Reading disc…" : open ? "Tray open" : "";
-        find("#metadata").textContent = status ? "NTSC · " + status : mountedTitle ?? "NTSC · No disc";
+        const status = load.hasAttribute("aria-busy") ? "Reading disc…" : open ? (hasLid ? "Lid open" : "Tray open") : "";
+        const standard = hardware.timing.standard;
+        find("#metadata").textContent = status ? standard + " · " + status : mountedTitle ?? standard + " · No disc";
         tray.title = mountedTitle ? "Replace " + mountedTitle : "Choose disc files";
         tray.setAttribute("aria-label", tray.title);
     }
@@ -156,7 +191,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
             if (!target) return replace(next, false, files);
             load.setAttribute("aria-busy", "true");
             syncTray(true);
-            const image = await readDisc(files);
+            const image = await mount(files);
             if (target !== hardware || token !== generation) return;
             await bootDisc(image, () => token === generation && target === hardware);
             if (token === generation) mountedTitle = next.title;
@@ -236,7 +271,7 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         },
         async readPreview() {
             if (!previewFiles || !disc) return;
-            try { return { title: disc.title, image: await readDisc(previewFiles) }; }
+            try { return { title: disc.title, image: await mount(previewFiles) }; }
             catch (error) { return { error: errorMessage(error) }; }
         },
         mounted(title: string) {

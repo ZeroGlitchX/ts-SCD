@@ -1,4 +1,4 @@
-/** Binary save format for machine snapshots and separate cartridge memory, with SHA-256 integrity checks. */
+/** Binary save format for machine snapshots and separate battery memory, with SHA-256 integrity checks. */
 import { hash } from "fast-sha256";
 
 const LIMIT = 8 * 1024 * 1024;
@@ -12,7 +12,7 @@ export class State {
     private view: DataView;
     private offset = 0;
 
-    constructor(kind: "state" | "battery", cartridge: string, source?: Uint8Array) {
+    constructor(kind: "state" | "battery" | "cd" | "backup", identity: string, source?: Uint8Array) {
         this.loading = source !== undefined;
         if (source !== undefined) {
             if (!(source instanceof Uint8Array) || source.length <= DIGEST || source.length > LIMIT) {
@@ -20,10 +20,14 @@ export class State {
             }
             this.data = source.subarray(DIGEST);
             if (hash(this.data).some((v, i) => source[i] !== v)) throw new Error("Save checksum mismatch");
-        } else this.data = new Uint8Array(kind === "state" ? 512 * 1024 : 1024);
+        } else {
+            const size = { state: 512 * 1024, battery: 1024, cd: 2 * 1024 * 1024, backup: 9 * 1024 };
+            this.data = new Uint8Array(size[kind]);
+        }
         this.view = new DataView(this.data.buffer, this.data.byteOffset, this.data.byteLength);
-        this.expect("ts-GEN/" + kind + "/" + VERSION, "Unsupported save version");
-        this.expect(cartridge, "Save belongs to another cartridge");
+        const cd = kind === "cd" || kind === "backup";
+        this.expect((cd ? "ts-SCD/" : "ts-GEN/") + kind + "/" + VERSION, "Unsupported save version");
+        this.expect(identity, cd ? "Different console, BIOS or disc" : "Save belongs to another cartridge");
     }
 
     private reserve(size: number): number {
@@ -67,6 +71,11 @@ export class State {
         if (!this.loading) this.data[i] = Number(value);
         if (this.data[i] > 1) throw new Error("Invalid save flag");
         return !!this.data[i];
+    }
+
+    // The CD scheduler uses Infinity for an idle device.
+    deadline(value: number): number {
+        return this.flag(value !== Infinity) ? this.int(value) : Infinity;
     }
 
     optional(value?: number): number | undefined {

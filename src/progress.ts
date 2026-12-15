@@ -1,6 +1,5 @@
-/** Connects the active cartridge to save slots and quick save shortcuts. */
-import { Battery, Slots } from "./storage.js";
-import type { Genesis } from "./genesis.js";
+/** Connects the active game to save slots and quick save shortcuts. */
+import { Battery, Slots, type SaveMachine } from "./storage.js";
 import { editing, find } from "./dom.js";
 
 const slot = find<HTMLSelectElement>("#save-slot");
@@ -23,7 +22,7 @@ function mark(option: HTMLOptionElement, used: boolean) {
 for (let i = 1; i <= 9; i++) slot.add(new Option("Slot " + i, String(i)));
 
 interface ProgressHost {
-    restored(machine: Genesis): void;
+    restored(): void;
     configuring(): boolean;
 }
 
@@ -50,7 +49,7 @@ export function setupProgress({ restored, configuring }: ProgressHost) {
         }
         for (const option of slot.options) mark(option, false);
         if (key) slots.occupied(key).then(list => {
-            if (current === battery) {
+            if (current === battery && key === quickKey) {
                 for (const option of slot.options) if (list.includes(option.value)) mark(option, true);
             }
         });
@@ -63,28 +62,34 @@ export function setupProgress({ restored, configuring }: ProgressHost) {
         if (id) slot.value = id;
         const name = id ? "Slot " + id : "Quick state";
         const machine = owner.machine;
+        const key = machine.saveKey;
+        const active = () => current === owner && key === machine.saveKey;
         busy = true;
         update();
+        clearTimeout(timer);
+        status.textContent = write ? "Saving…" : "Loading…";
         try {
             if (write) {
-                const data = machine.saveState();
+                const data = await machine.saveState();
+                if (!active()) return;
                 if (!id) quick = data;
-                const persisted = !id || await slots.save(machine.saveKey, id, data);
-                if (current !== owner) return;
+                const persisted = !id || await slots.save(key, id, data);
+                if (!active()) return;
                 if (id) mark(slot.selectedOptions[0], true);
                 notify(name + (persisted ? " saved" : " saved in this tab only"));
             } else {
-                const data = id ? await slots.load(machine.saveKey, id) : quick;
-                if (current !== owner) return;
+                const data = id ? await slots.load(key, id) : quick;
+                if (!active()) return;
                 if (!data) return notify(name + " is empty");
-                machine.loadState(data, { preserveBattery: true });
-                restored(machine);
+                await machine.loadState(data, { preserveBattery: true });
+                if (!active()) return;
+                restored();
                 notify(name + " loaded");
             }
         } catch (cause) {
-            if (current === owner) notify(name + " · " + (cause instanceof Error ? cause.message : "Storage unavailable"));
+            if (active()) notify(name + " · " + (cause instanceof Error ? cause.message : "Storage unavailable"));
         } finally {
-            if (current === owner) {
+            if (active()) {
                 busy = false;
                 update();
             }
@@ -115,7 +120,10 @@ export function setupProgress({ restored, configuring }: ProgressHost) {
     }
     setInterval(flush, 1000);
     window.addEventListener("pagehide", flush);
-    return { update, attach, flush, prepare(machine: Genesis) {
+    function mediaChanged() {
+        if (current && current.machine.saveKey !== quickKey) attach(current);
+    }
+    return { update, attach, flush, mediaChanged, prepare(machine: SaveMachine) {
         flush();
         return new Battery(machine);
     }};

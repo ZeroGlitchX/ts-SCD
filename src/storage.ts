@@ -1,7 +1,10 @@
-/** Persists cartridge states in IndexedDB and battery data in local storage. */
+/** Persists cartridge and CD states in IndexedDB and battery data in local storage. */
 import type { Genesis } from "./genesis.js";
+import type { SegaCD } from "./cd/boot.js";
 
-// Numbered slots are stored per cartridge. Keep a recoverable copy until the transaction commits.
+export type SaveMachine = Genesis | SegaCD;
+
+// Numbered slots are stored per game and hardware profile. Keep a recoverable copy until the transaction commits.
 let database: Promise<IDBDatabase> | undefined;
 function open() {
     if (!database) {
@@ -72,12 +75,15 @@ export class Slots {
 const unsaved = new Map<string, { bytes: Uint8Array; locked: boolean; warning: string }>();
 export class Battery {
     private readonly key: string;
+    private readonly label: string;
     private last?: Uint8Array;
     private locked = false;
     warning?: string;
 
-    constructor(readonly machine: Genesis) {
-        this.key = "scd_battery/" + machine.saveKey;
+    constructor(readonly machine: SaveMachine) {
+        const cd = "batteryKey" in machine;
+        this.key = "scd_battery/" + (cd ? machine.batteryKey : machine.saveKey);
+        this.label = cd ? "CD backup RAM" : "Cartridge save";
         this.last = machine.saveBattery();
         if (!this.last) return;
         const pending = unsaved.get(this.key);
@@ -89,14 +95,14 @@ export class Battery {
         }
         let encoded;
         try { encoded = localStorage.getItem(this.key); }
-        catch { this.warning = "Cartridge saves are limited to this tab."; }
+        catch { this.warning = this.label + " is limited to this tab."; }
         if (encoded) {
             try {
                 const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
                 machine.loadBattery(bytes);
                 this.last = bytes;
             } catch {
-                this.warning = "Invalid cartridge save. Keeping the stored copy unchanged.";
+                this.warning = this.label + " is invalid. Stored copy unchanged.";
                 this.locked = true;
             }
         }
@@ -118,7 +124,7 @@ export class Battery {
             unsaved.delete(this.key);
             this.warning = undefined;
         } catch {
-            this.warning = "Cartridge save failed. Progress is in this tab only.";
+            this.warning = this.label + " failed. Progress is in this tab only.";
             unsaved.set(this.key, { bytes, locked: this.locked, warning: this.warning });
         }
         return this.warning;
