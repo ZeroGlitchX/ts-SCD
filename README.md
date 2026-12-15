@@ -78,7 +78,7 @@ The cartridge panel shows **PAL** or **NTSC** after loading. European games such
 
 To try the display without a game, run `npm run video` and load `dist/signal-point.bin`. This original test cartridge switches from 256 to 320 pixels wide and displays the following image.
 
-![Disc Skyline, a CD floating over a neon skyline on the standby screen in 320 × 224 mode](docs/standby.png)
+![Disc Skyline, a CD floating over a neon skyline on the standby screen in 320 × 224 mode](assets/standby.png)
 
 ## Save and load
 
