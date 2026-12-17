@@ -98,6 +98,12 @@ Numbered slots use IndexedDB. Backup RAM and cartridge saves use local storage. 
 
 Snapshots require matching hardware, save format, region and audio sample rate. Disc states also check the firmware digest, data, track layout and audio. Filenames can change if the CUE still points to the correct files. Identical raw and interleaved cartridges share saves.
 
+## Inside ts-SCD
+
+![The Sega CD gate array mediates two 68000 processors and shared Word RAM. The Genesis VDP displays graphics and the mixer adds PCM and CD audio.](assets/scd-architecture.svg)
+
+During disc play the two 68000 processors exchange commands through the gate array. [Word RAM](src/cd/wordRam.ts) holds shared graphics data, and the Genesis VDP produces the final picture. The [technical design](docs/TECHNICAL.md) follows a disc from boot through playback.
+
 ## Run the diagnostics
 
 The following commands require the local development tools and tests. A fresh clone supports `npm run typecheck` and the browser build above.
