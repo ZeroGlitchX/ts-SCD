@@ -8,7 +8,7 @@ The cartridge hardware and prior measurements below come from ts-GEN at `1fde2e4
 
 ## What exists today
 
-[The page](../index.html) shows [original 320 × 224 standby art](../assets/standby.png) until a cartridge is loaded. The [browser host](../src/browser.ts) draws the VDP canvas and sends stereo samples to Web Audio. The [stylesheet](../styles.css) implements the console, filters and two themes.
+[The page](../index.html) shows [original 320 × 224 standby art](../assets/standby.webp) until a cartridge is loaded. The [browser host](../src/browser.ts) draws the VDP canvas and sends stereo samples to Web Audio. The [stylesheet](../styles.css) implements the console, filters and two themes.
 
 | Implemented module | Scope and limits |
 | --- | --- |

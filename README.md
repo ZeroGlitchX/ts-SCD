@@ -31,6 +31,12 @@ Open [index.html](index.html) in a browser. No server or network connection is r
 
 The standalone packager and diagnostics live in local `scripts/` and `tests/` directories. With the local packager installed, `npm run build` also produces `dist/ts-SCD.html` with the artwork, font, scripts and styles embedded.
 
+### Standby artwork
+
+Edit the 320 × 224 [PNG master](assets/standby.png) and export [standby.webp](assets/standby.webp) at the same dimensions. You can choose your own compression in an image editor. For a lossless export, `npm run build:art` uses ImageMagick 7 with WebP support. It checks the dimensions and pixels before replacing the WebP.
+
+Reload `index.html` to see an edited WebP. The preview reads it directly and the local standalone packager embeds its bytes unchanged. Normal builds leave both assets untouched.
+
 ## Boot the Sega CD
 
 1. Choose **BIOS** and select a raw 128 KiB Model 1 or Model 2 image for your disc’s region. The console selects the video timing automatically.

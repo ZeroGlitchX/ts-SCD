@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "build:art": "node assets/build-art.js",
     "build": "npm run build:modules && node scripts/build-app.mjs",
     "build:modules": "tsc -p tsconfig.json",
     "build:preview": "npm run build:modules && esbuild dist/main.js --bundle --target=es2022 --format=iife --legal-comments=inline --outfile=dist/app.js",
