@@ -1,0 +1,63 @@
+# Local cartridges and supporting files
+[Rr][Oo][Mm][Ss]/
+[Bb][Ii][Oo][Ss]/
+firmware/
+local/
+*.[sS][mM][dD]
+*.[bB][iI][nN]
+*.[gG][eE][nN]
+*.[mM][dD][xX]
+*.[zZ][iI][pP]
+*.[7][zZ]
+
+# .md is also a cartridge format. Allow project Markdown in known locations.
+*.[mM][dD]
+!/README.md
+!/CONTRIBUTING.md
+!/CHANGELOG.md
+!/LICENSE.md
+!/docs/**/*.md
+
+# Saves, states, traces and local verification output
+saves/
+states/
+traces/
+reports/
+*.sav
+*.srm
+*.eep
+*.state
+*.state[0-9]*
+*.gs[0-9]*
+*.gst
+
+# Dependencies, generated output and local configuration
+node_modules/
+dist/
+.cache/
+coverage/
+*.tsbuildinfo
+*.log
+.env
+.env.*
+.DS_Store
+
+# Local Sega CD images, track lists and audio
+[Cc][Dd]-[Rr][Oo][Mm][Ss]/
+*.[iI][sS][oO]
+*.[cC][uU][eE]
+*.[cC][hH][dD]
+*.[cC][cC][dD]
+*.[iI][mM][gG]
+*.[sS][uU][bB]
+*.[mM]3[uU]
+*.[mM][pP]3
+*.[wW][aA][vV]
+*.[fF][lL][aA][cC]
+*.[oO][gG][gG]
+
+# Keep diagnostics local and ship the standalone packager.
+tests/
+*.mjs
+/scripts/*
+!/scripts/build-app.mjs

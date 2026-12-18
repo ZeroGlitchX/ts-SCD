@@ -11,7 +11,7 @@ The CD system runs [US, European and Japanese Model 1 and Model 2 firmware](COMP
 - [main.ts](../src/main.ts) manages cartridge and CD sessions, including input and pause controls. Both sessions use [browser.ts](../src/browser.ts) for frame timing, canvas output and Web Audio. A BIOS candidate must produce a nonuniform enabled frame within 240 frames before it replaces the preview. Single BIN drops are ambiguous, so they retain the original cartridge behavior. CD file selection uses the dedicated picker or a drop with the sheet. The browser host can be replaced without changing the CPU models.
 - [storage.ts](../src/storage.ts) uses the `ts-SCD` IndexedDB database and `scd_battery/` prefix. Preferences start with `scd_`. The inherited cartridge [binary format](../src/state.ts) keeps its version tag. CD states have separate version tags and keys.
 - The browser and emulator sources live in [src/](../src/). TypeScript resolves imports such as `./drive.js` to [drive.ts](../src/drive.ts) and writes the JavaScript modules to `dist/`. `npm run typecheck` checks the full app and separately checks the core without DOM types.
-- `npm run build:preview` bundles the compiled entry point `dist/main.js` into `dist/app.js` for the development page. The local packager `scripts/build-app.mjs` also produces identical portable pages at `dist/ts-SCD.html` and `dist/app/index.html`. The build embeds source assets only.
+- `npm run build:preview` bundles the compiled entry point `dist/main.js` into `dist/app.js` for the development page. `npm run build` rebuilds the preview and runs the [packager](../scripts/build-app.mjs) to produce identical portable pages at `dist/ts-SCD.html` and `dist/app/index.html`. The build embeds source assets only.
 
 ## Reference guide
 

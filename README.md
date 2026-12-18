@@ -19,23 +19,23 @@ Keep the file in the same location and use the same browser profile to retain ac
 
 ## Build from source
 
-The [release page](https://github.com/ZeroGlitchX/ts-SCD/releases/latest) includes ZIP and tar.gz source archives. With Node.js 22 and npm, run these commands in the extracted directory.
+Use Node.js 22 and npm. From the root of a fresh clone of `main`, run
 
 ```sh
 npm ci
 npm run typecheck
-npm run build:preview
+npm run build
 ```
 
-Open [index.html](index.html) in a browser. No server or network connection is required to play. After editing the TypeScript in [src/](src/), run `npm run build:preview` again to rebuild `dist/app.js`.
+Open **`dist/ts-SCD.html`** directly in a browser or copy it to another computer. The [packager](scripts/build-app.mjs) embeds the code, styles, font, artwork and license notices. The same offline page is available at `dist/app/index.html`.
 
-The standalone packager and diagnostics live in local `scripts/` and `tests/` directories. With the local packager installed, `npm run build` also produces `dist/ts-SCD.html` with the artwork, font, scripts and styles embedded.
+For development, open [index.html](index.html). Run `npm run build:preview` to refresh just the preview after editing [src/](src/). Run `npm run build` to refresh the preview and both standalone files.
 
 ### Standby artwork
 
 Edit the 320 × 224 [PNG master](assets/standby.png) and export [standby.webp](assets/standby.webp) at the same dimensions. You can choose your own compression in an image editor. For a lossless export, `npm run build:art` uses ImageMagick 7 with WebP support. It checks the dimensions and pixels before replacing the WebP.
 
-Reload `index.html` to see an edited WebP. The preview reads it directly and the local standalone packager embeds its bytes unchanged. Normal builds leave both assets untouched.
+Reload `index.html` to see an edited WebP. The preview reads it directly and the standalone packager embeds its bytes unchanged. Normal builds leave both assets untouched.
 
 ## Boot the Sega CD
 
@@ -74,7 +74,7 @@ Standby offers an independent file preview. Starting the BIOS attempts to boot t
 2. If you have separate MP3, WAV, FLAC or Ogg files, use the previous, play/pause and next buttons to listen in filename order. Browser codec support varies. This is an audio preview independent of game timing.
 3. **Open/Close** ejects the preview and stops the audio. Click again to close the empty tray. Reloading clears the selections.
 
-Supply your own media. Keep local disc sets in `cd-roms/`, firmware in `bios/` and cartridges in `roms/`. Keep these directories in your local Git exclusions. The app uses only the files you select and never uploads them. A loose `.bin` dropped onto the page follows the cartridge path. For a raw CD image include its CUE sheet.
+Supply your own media. Keep local disc sets in `cd-roms/`, firmware in `bios/` and cartridges in `roms/`. The repository ignores these directories. The app uses only the files you select and never uploads them. A loose `.bin` dropped onto the page follows the cartridge path. For a raw CD image include its CUE sheet.
 
 ## Play a cartridge
 
@@ -112,7 +112,7 @@ During disc play the two 68000 processors exchange commands through the gate arr
 
 ## Run the diagnostics
 
-The following commands require the local development tools and tests. A fresh clone supports `npm run typecheck` and the browser build above.
+A fresh clone supports type checking, the preview and the standalone build. The tests and diagnostics below require local development tools.
 
 ```sh
 npm run typecheck
@@ -193,7 +193,7 @@ Run `npm run smoke` for a longer startup check on the entire local folder. The d
 
 For a [deterministic gameplay check](docs/GENESIS-TECHNICAL.md#gameplay-replay), run `npm run replay -- "roms/example.bin"` with your own file. This boots twice, supplies a fixed input sequence and compares the resulting video, audio and timing. A matching replay alone cannot establish playability.
 
-Keep cartridges, firmware, saves, states, traces and builds out of Git. The development checkout uses a local `.gitignore` file. Since `.md` also names a ROM format, put new Markdown guides under `docs/`. Keep private files out of examples and releases.
+Keep cartridges, firmware, saves, states, traces and builds out of Git. Since `.md` also names a ROM format, put new Markdown guides under `docs/`. Keep private files out of examples and releases.
 
 ## Check a change
 
