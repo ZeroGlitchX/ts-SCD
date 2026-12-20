@@ -518,7 +518,7 @@ body:not([data-buttons="6"]) .extended { display: none; }
 
 /* Companion panel */
 .panel { position: relative; min-width: 0; font-size: 15px; }
-.panel svg {
+.panel svg, #bios-close svg {
     width: 20px;
     height: 20px;
     fill: none;
@@ -869,7 +869,7 @@ kbd.held { background: #c81225; border-color: #a81a24; color: white; box-shadow:
 }
 #pad-setup { flex: none; padding: 7px 11px; font-size: 13px; }
 #pad-setup:hover, #bindings button:hover, .pad-footer button:enabled:hover { color: var(--accent); }
-#pad-dialog {
+#pad-dialog, #bios-dialog {
     box-sizing: border-box;
     width: min(446px, 94vw);
     max-height: 93svh;
@@ -881,10 +881,10 @@ kbd.held { background: #c81225; border-color: #a81a24; color: white; box-shadow:
     box-shadow: inset 0 1px #fff4, 0 18px 60px #07081557;
     overscroll-behavior: contain;
 }
-#pad-dialog::backdrop { background: #080b14a6; }
-#pad-heading { margin: 6px 0 16px; font-size: 30px; font-weight: 900; font-style: italic; line-height: 1.15; letter-spacing: -.05em; }
-#pad-dialog label { font-size: 14px; font-weight: bold; }
-#pad-dialog select {
+#pad-dialog::backdrop, #bios-dialog::backdrop { background: #080b14a6; }
+#pad-heading, #bios-heading { margin: 6px 0 16px; font-size: 30px; font-weight: 900; font-style: italic; line-height: 1.15; letter-spacing: -.05em; }
+#pad-dialog label, #bios-dialog label { font-size: 14px; font-weight: bold; }
+#pad-dialog select, #bios-dialog select {
     font: inherit;
     color: inherit;
     background: var(--field);
@@ -892,6 +892,30 @@ kbd.held { background: #c81225; border-color: #a81a24; color: white; box-shadow:
     border: 1px solid var(--edge);
     border-radius: 7px;
 }
+/* The BIOS library shares the gamepad dialog's light and dark finishes. */
+#bios-close { position: absolute; right: 14px; top: 14px; width: 38px; height: 38px; border-radius: 8px; }
+#bios-close:hover { background: var(--field); }
+#bios-close svg { width: 22px; height: 22px; }
+.bios-help, #bios-note { margin: 12px 0; font-size: 15px; line-height: 1.4; }
+#bios-saved { margin-top: 18px; }
+#bios-name { font: 12px/1.4 var(--mono); color: var(--muted); overflow-wrap: anywhere; margin-top: 7px; }
+#bios-note { min-height: 2.8em; overflow-wrap: anywhere; }
+#bios-actions .pad-footer { margin-top: 12px; }
+#bios-dialog .pad-footer button { flex: 1; white-space: nowrap; padding-inline: 8px; }
+#bios-dialog #boot-bios, #bios-dialog #bios-delete {
+    flex-grow: 2;
+    background: linear-gradient(#ec273f, #bd0b21);
+    color: white;
+    border-color: #96061b;
+}
+#bios-dialog #boot-bios:enabled:hover, #bios-dialog #bios-delete:enabled:hover { filter: brightness(1.08); }
+#bios-dialog #bios-list { width: 100%; margin-top: 6px; font-size: 15px; }
+@media (max-width: 400px) {
+    #bios-dialog .pad-footer { gap: 6px; }
+    #bios-dialog .pad-footer button { font-size: 13px; padding-inline: 5px; }
+    #bios-dialog #bios-list { font-size: 13px; }
+}
+
 #pad-dialog .row { margin: 4px 0 12px; }
 #pad-select { display: block; width: 100%; margin: 6px 0 14px; }
 .pad-monitor {

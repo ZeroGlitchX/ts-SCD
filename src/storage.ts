@@ -1,4 +1,4 @@
-/** Persists cartridge and CD states in IndexedDB and battery data in local storage. */
+/** Persists imported BIOS files and save states in IndexedDB and battery data in local storage. */
 import type { Genesis } from "./genesis.js";
 import type { SegaCD } from "./cd/boot.js";
 
@@ -28,14 +28,69 @@ function open() {
     return database;
 }
 
-async function transaction<T>(write: boolean, operation: (store: IDBObjectStore) => IDBRequest<T>) {
+async function transaction<T>(write: boolean, operation: (store: IDBObjectStore) => IDBRequest<T>,
+    update?: (store: IDBObjectStore, value: T) => void) {
     const db = await open();
     return new Promise<T>((resolve, reject) => {
         const tx = db.transaction("states", write ? "readwrite" : "readonly");
-        tx.onabort = () => reject(tx.error);
-        const request = operation(tx.objectStore("states"));
+        const store = tx.objectStore("states");
+        let failure: unknown;
+        tx.onabort = () => reject(failure ?? tx.error ?? new Error("Storage transaction failed."));
+        const request = operation(store);
+        if (update) request.onsuccess = () => {
+            try { update(store, request.result); }
+            catch (cause) { failure = cause; tx.abort(); }
+        };
         tx.oncomplete = () => resolve(request.result);
     });
+}
+
+// Keep the v1 database readable by older standalone builds. Game slots always end
+// in /1 through /9. The BIOS index and its images use separate, reserved keys.
+export interface BiosEntry {
+    id: string;
+    name: string;
+    label: string;
+}
+
+export interface BiosIndex {
+    revision: number;
+    entries: BiosEntry[];
+    selected?: string;
+}
+
+export async function biosIndex(): Promise<BiosIndex> {
+    const saved: BiosIndex | undefined = await transaction(false, store => store.get("bios")).catch(() => {
+        throw new Error("Browser storage unavailable. You can still choose a BIOS for one boot.");
+    });
+    if (saved === undefined) return { revision: 0, entries: [] };
+    if (!saved || !Number.isSafeInteger(saved.revision) || !Array.isArray(saved.entries) ||
+        !saved.entries.every(entry => entry && typeof entry.name === "string" && typeof entry.label === "string" &&
+            typeof entry.id === "string" && /^[0-9a-f]{64}$/.test(entry.id)) ||
+        (saved.entries.length ? !saved.entries.some(entry => entry.id === saved.selected) : saved.selected !== undefined)) {
+        throw new Error("Damaged BIOS list. Choose a BIOS for one boot.");
+    }
+    return saved;
+}
+
+export async function storedBios(id: string): Promise<ArrayBuffer> {
+    const data: unknown = await transaction(false, store => store.get("bios/" + id));
+    if (!(data instanceof ArrayBuffer)) throw new Error("Stored BIOS missing. Reopen BIOS and replace it.");
+    return data;
+}
+
+// Compare the revision and commit the index, preference and changed images together.
+export async function updateBios(next: BiosIndex, imports = new Map<string, ArrayBuffer>()) {
+    const index = { ...next, revision: next.revision + 1 };
+    await transaction<BiosIndex | undefined>(true, store => store.get("bios"), (store, old) => {
+        if ((old?.revision ?? 0) !== next.revision) throw new Error("BIOS list changed in another tab. Reopen BIOS.");
+        for (const { id } of old?.entries ?? []) {
+            if (!index.entries.some(entry => entry.id === id)) store.delete("bios/" + id);
+        }
+        for (const [id, data] of imports) store.put(data, "bios/" + id);
+        store.put(index, "bios");
+    });
+    return index;
 }
 
 export class Slots {

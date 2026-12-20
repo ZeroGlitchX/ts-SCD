@@ -9,7 +9,8 @@ import { controls, type padLayout } from "./gamepads.js";
 import type { Button, Pad } from "./io.js";
 import type { Disc } from "./cd/disc.js";
 import { SegaCD } from "./cd/boot.js";
-import type { Battery } from "./storage.js";
+import { storedBios, type Battery, type BiosEntry } from "./storage.js";
+import { setupBios } from "./biosPanel.js";
 import { checkBiosSize } from "./cd/bios.js";
 import { Genesis } from "./genesis.js";
 
@@ -85,8 +86,9 @@ const host = createBrowserHost(display, cause => {
     report(errorMessage(cause));
 });
 let selection = 0;
-const drive = setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen,
+const drive = setupDrive({ report, cancelPending, bootDisc, focusScreen,
     mediaChanged: () => progress.mediaChanged() });
+const biosDialog = setupBios(selectBios);
 
 function focusScreen() {
     if (document.body.dataset.state === "running") screen.focus({ preventScroll: true });
@@ -178,8 +180,11 @@ function start(candidate: Genesis, bytes: ArrayBuffer) {
 }
 
 // Keep the current machine live until a new selection draws a frame.
-async function prepareBios(bytes: ArrayBuffer, image: Disc | undefined, current: () => boolean) {
+async function prepareBios(bytes: ArrayBuffer, image: Disc | undefined, current: () => boolean, expected?: string) {
     const candidate = new CdSession(bytes, image);
+    if (expected && candidate.info.sha256 !== expected) {
+        throw new Error("Stored BIOS does not match the selected file. Replace it in BIOS.");
+    }
     const core = candidate.machine;
     for (let frame = 0; frame < 240; frame++) {
         const picture = core.runFrame();
@@ -221,19 +226,25 @@ async function bootDisc(image: Disc, current: () => boolean) {
     if (candidate && current()) startBios(candidate);
 }
 
-async function selectBios(file: File) {
+async function selectBios(file: File | BiosEntry) {
     cancelPending();
     const token = selection;
     host.unlock();
     drive.checking(true);
     error.hidden = true;
     try {
-        checkBiosSize(file.size);
-        const bytes = await file.arrayBuffer();
+        let bytes: ArrayBuffer, expected: string | undefined;
+        if (file instanceof File) {
+            checkBiosSize(file.size);
+            bytes = await file.arrayBuffer();
+        } else {
+            expected = file.id;
+            bytes = await storedBios(expected);
+        }
         if (token !== selection) return;
         const preview = await drive.readPreview();
         if (token !== selection) return;
-        const candidate = await prepareBios(bytes, preview?.image, () => token === selection);
+        const candidate = await prepareBios(bytes, preview?.image, () => token === selection, expected);
         if (!candidate || token !== selection) return;
         drive.checking(false);
         find("#info-title").title = file.name;
@@ -298,7 +309,7 @@ window.addEventListener("dragleave", event => {
 window.addEventListener("drop", event => {
     event.preventDefault();
     document.body.classList.remove("dragging");
-    if (event.dataTransfer) drive.drop(event.dataTransfer, selectROM);
+    if (!biosDialog.open && event.dataTransfer) drive.drop(event.dataTransfer, selectROM);
 });
 eject.addEventListener("click", () => {
     cancelPending();
@@ -368,7 +379,7 @@ function releaseAll() {
     setHeld("gamepad", []);
 }
 window.addEventListener("keydown", event => {
-    if (configuring() || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (biosDialog.open || configuring() || event.ctrlKey || event.metaKey || event.altKey) return;
     let name = keys[event.code];
     if (!name || editing(event.target)) return;
     if (!sixButtons() && ["x", "y", "z", "mode"].includes(name)) return;

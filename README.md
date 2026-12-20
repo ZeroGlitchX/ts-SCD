@@ -12,7 +12,7 @@ A TypeScript preservation project for the Sega CD, Mega-CD and Genesis. This sta
 
 [**Download ts-SCD.html**](https://github.com/ZeroGlitchX/ts-SCD/releases/latest/download/ts-SCD.html) and open it in a browser. The single file includes the emulator, artwork and font. No installation or server is required. Supply your own BIOS and games.
 
-- **Sega CD / Mega-CD** — Choose **BIOS** for your disc’s region, then **Load disc**. Select a Mode 1 ISO or the CUE and all its BIN tracks together. See [disc setup](#boot-the-sega-cd) for BIOS versions and audio options.
+- **Sega CD / Mega-CD** — Choose **BIOS** to [remember a BIOS](#remember-a-bios) or use one for a single boot. Then choose **Load disc**. Select a Mode 1 ISO or the CUE and all its BIN tracks together. See [disc setup](#boot-the-sega-cd) for BIOS versions and audio options.
 - **Genesis / Mega Drive** — Choose **Load ROM** or drop a cartridge image onto the page. Cartridge play works without a CD BIOS.
 
 Keep the file in the same location and use the same browser profile to retain access to [your saves](#save-and-load).
@@ -37,9 +37,17 @@ Edit the 320 × 224 [PNG master](assets/standby.png) and export [standby.webp](a
 
 Reload `index.html` to see an edited WebP. The preview reads it directly and the standalone packager embeds its bytes unchanged. Normal builds leave both assets untouched.
 
+## Remember a BIOS
+
+In standby, open **BIOS** and choose **Import BIOS**. Select one or more files. The first import sets the default. The list shows the detected region, model, revision, video timing and first eight digits of each SHA-256 digest. Identical copies share one entry. Select any entry under **Default BIOS** to remember it, then choose **Boot with BIOS**. Reloading the page returns to standby with that selection saved.
+
+- **Use once…** boots another file without changing the library. With an empty library, **Choose BIOS and boot** does the same. This also works if browser storage is unavailable.
+- **Replace** changes the selected entry. **Remove** asks for confirmation. Neither action deletes backup RAM or save states. Keep the original firmware to reopen states made with it.
+- Only imported firmware is saved in IndexedDB for this browser profile and origin. Clearing site data or moving the standalone page can make it unavailable. Keep your own copies. You still choose the disc files each session.
+
 ## Boot the Sega CD
 
-1. Choose **BIOS** and select a raw 128 KiB Model 1 or Model 2 image for your disc’s region. The console selects the video timing automatically.
+1. Choose **BIOS**, then **Choose BIOS and boot** for a single session or **Boot with BIOS** for a saved default. Use a raw 128 KiB Model 1 or Model 2 image for your disc’s region. The console selects the video timing automatically.
 2. Choose **Load disc** or click the drawer beneath the console. Select a Mode 1 ISO, or select **the CUE and all its BIN tracks together**. Extract ZIP or 7z archives first. In browsers that support folder drops, you can drag the folder containing the sheet and tracks onto the page.
 3. Wait for **Press the START BUTTON** and press **Start** (Enter). For Sonic CD, press Start again at the title screen and confirm New Game.
 4. **Open/Close** ejects a disc. The eject icon beside the BIOS version exits the CD session and brings back **Load ROM**.

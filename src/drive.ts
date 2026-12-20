@@ -9,7 +9,6 @@ type Preview = ReturnType<typeof previewDisc<File>>;
 interface DriveHost {
     report(message: string): void;
     cancelPending(): void;
-    selectBios(file: File): Promise<void>;
     bootDisc(image: Disc, current: () => boolean): Promise<void>;
     focusScreen(): void;
     mediaChanged(): void;
@@ -47,12 +46,11 @@ function mount(files: File[]) {
     return readDisc(files, { stream: true, decode: decodeTrack, digest });
 }
 
-export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusScreen, mediaChanged }: DriveHost) {
+export function setupDrive({ report, cancelPending, bootDisc, focusScreen, mediaChanged }: DriveHost) {
     const drive = find(".drive");
     const toggle = find<HTMLButtonElement>("#tray-toggle");
     const tray = find<HTMLButtonElement>("#tray");
     const discPicker = find<HTMLInputElement>("#disc-file");
-    const biosPicker = find<HTMLInputElement>("#bios-file");
     const biosButton = find("#load-bios");
     const player = new Audio();
     const play = find("#play-track");
@@ -252,12 +250,6 @@ export function setupDrive({ report, cancelPending, selectBios, bootDisc, focusS
         discPicker.value = "";
     });
     discPicker.addEventListener("cancel", focusScreen);
-    biosButton.addEventListener("click", () => biosPicker.click());
-    biosPicker.addEventListener("change", () => {
-        const file = biosPicker.files?.[0];
-        biosPicker.value = "";
-        if (file && !biosButton.hidden) selectBios(file);
-    });
 
     return {
         syncTray, cancelRead,

@@ -151,12 +151,11 @@
             </div>
             <div class="transport">
                 <input type="file" id="disc-file" accept=".cue,.iso,.chd,.bin,.mp3,.ogg,.wav,.flac" multiple hidden>
-                <input type="file" id="bios-file" accept=".bin,.rom" hidden>
                 <button id="load-disc" class="primary">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2.5"/><path d="M6.5 12A5.5 5.5 0 0 1 12 6.5M17.5 12a5.5 5.5 0 0 1-5.5 5.5"/></svg>
                     Load disc
                 </button>
-                <button id="load-bios" title="Boot a US, European or Japanese Model 1 or Model 2 BIOS (128 KiB)">
+                <button id="load-bios" aria-controls="bios-dialog" aria-haspopup="dialog" title="Boot a US, European or Japanese Model 1 or Model 2 BIOS (128 KiB)">
                     <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 2v3m6-3v3M9 19v3m6-3v3M2 9h3m-3 6h3m14-6h3m-3 6h3"/><path class="check" d="m8 12 3 3 5-6"/></svg>
                     BIOS
                 </button>
@@ -245,6 +244,37 @@
             </div>
         </section>
     </main>
+    <dialog id="bios-dialog" aria-labelledby="bios-heading">
+        <div class="eyebrow"><i aria-hidden="true"></i>Sega CD · Mega-CD</div>
+        <h2 id="bios-heading">BIOS library</h2>
+        <button id="bios-close" aria-label="Close BIOS library" title="Close">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+        </button>
+        <input type="file" id="bios-file" accept=".bin,.rom" hidden>
+        <input type="file" id="bios-files" accept=".bin,.rom" multiple hidden>
+        <p class="bios-help">Use a raw 128 KiB Model 1 or Model 2 BIOS matching your disc’s region.</p>
+        <div id="bios-saved" hidden>
+            <label for="bios-list">Default BIOS</label>
+            <select id="bios-list" aria-describedby="bios-name"></select>
+            <div id="bios-name"></div>
+        </div>
+        <p id="bios-note" role="status"></p>
+        <div id="bios-actions">
+            <div class="pad-footer">
+                <button id="bios-import">Import BIOS</button>
+                <button id="bios-replace">Replace</button>
+                <button id="bios-remove">Remove</button>
+            </div>
+            <div class="pad-footer">
+                <button id="bios-once">Use once…</button>
+                <button id="boot-bios">Choose BIOS and boot</button>
+            </div>
+        </div>
+        <div class="pad-footer" id="bios-confirm" hidden>
+            <button id="bios-keep">Keep BIOS</button>
+            <button id="bios-delete">Remove BIOS</button>
+        </div>
+    </dialog>
     <dialog id="pad-dialog" aria-labelledby="pad-heading">
         <div class="eyebrow"><i aria-hidden="true"></i>Player 1</div>
         <h2 id="pad-heading">Gamepad setup</h2>

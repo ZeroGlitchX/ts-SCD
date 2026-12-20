@@ -47,6 +47,18 @@ The normal Node loader ran the same US Sonic CD set with each of the three firmw
 
 To repeat, cold boot with the disc inserted, a six-button pad and 44.1 kHz audio. Count frames from 1 and sample the drive position before each frame. Press Start for ten frames beginning at 330 and every 300 frames thereafter until track 3. Hold Right from 220 frames after the track change and press A for 28 frames starting 290 frames after the change. Compare scene progression and audio across models, allowing for different startup timings.
 
+### BIOS library
+
+The standalone page passed these checks in a fresh Chrome profile on December 20, 2026.
+
+| Action | Observed result |
+| --- | --- |
+| Import US 2.00W, EU 1.00 and JP 1.00g together. Select EU 1.00 and reload. | All three entries returned. The default booted in PAL. A duplicate import left the list unchanged. A batch containing a wrong-sized file saved nothing. |
+| Save slot 1 under EU 1.00. Use US 1.10 once, then replace and remove the European entry. | The one-time boot preserved the default. Importing EU 1.00 again restored access to the original state. |
+| Open the library in two tabs. Remove an entry in one and change the default in the other. | The stale change was rejected. |
+| Select Cyborg 009 with the EU default. Retry with JP 1.00g. | The region warning preserved the selected disc. The Japanese BIOS started with the same disc mounted. |
+| Test a missing image and a different valid image under the saved key. Block IndexedDB or damage the list. | The saved boot rejected both bad images. Choosing a file for one boot worked with storage blocked or the list damaged. |
+
 ## Games
 
 Disc identifiers give the header product, revision, track count and the first 12 digits of the data BIN SHA-256. The last column records the first frame when internal backup RAM differed from its initial contents. A change can be a directory or settings write. The [save checks](#save-and-restore) distinguish a write from a confirmed restart.
